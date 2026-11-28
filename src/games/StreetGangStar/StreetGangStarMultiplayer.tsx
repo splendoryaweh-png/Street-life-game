@@ -132,7 +132,15 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
         const p = msg.payload; s.lasers.push({ id: `laser_${Date.now()}_${Math.random()}`, x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2, color: p.color, life: 7, maxLife: 7, isPlayer: false, damage: p.damage });
       } else if (msg.type === 'reaction') {
         const rem = s.remotePlayers.get(msg.senderId); if (rem) { rem.lastReaction = { emoji: msg.payload.emoji, until: Date.now() + 2000 }; }
-      } else if (msg.type === 'driver_eject') { if (!s.ejectedDrivers.some((driver) => driver.id === msg.payload.id)) s.ejectedDrivers.push(msg.payload); } else if (msg.type === 'host_sync' && !isHost) { s.cars = msg.payload.cars || s.cars; s.civilians = msg.payload.civilians || s.civilians; s.gangsters = msg.payload.gangsters || s.gangsters; s.ejectedDrivers = msg.payload.ejectedDrivers || s.ejectedDrivers; s.missiles = msg.payload.missiles || s.missiles; }
+      } else if (msg.type === 'driver_eject') { if (!s.ejectedDrivers.some((driver) => driver.id === msg.payload.id)) s.ejectedDrivers.push(msg.payload); } else if (msg.type === 'host_sync' && !isHost) {
+        const incomingCars = Array.isArray(msg.payload.cars) ? msg.payload.cars : s.cars;
+        if (p.inCarId) {
+          const localCar = s.cars.find((car) => car.id === p.inCarId);
+          const syncedCar = incomingCars.find((car: any) => car.id === p.inCarId);
+          if (localCar && syncedCar) { syncedCar.x = localCar.x; syncedCar.y = localCar.y; syncedCar.angle = localCar.angle; }
+        }
+        s.cars = incomingCars; s.civilians = msg.payload.civilians || s.civilians; s.gangsters = msg.payload.gangsters || s.gangsters; s.ejectedDrivers = msg.payload.ejectedDrivers || s.ejectedDrivers; s.missiles = msg.payload.missiles || s.missiles;
+      }
     };
     const player = gameStateRef.current.player;
     player.health = 100; player.hitCount = 0; player.x = newCity.spawnPoints[0].x; player.y = newCity.spawnPoints[0].y; player.inCarId = null; player.isCover = false;
@@ -433,6 +441,14 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
           const id = String(member.telegram_id);
           const value = member.player_state || {};
           if (typeof value.x !== 'number' || typeof value.y !== 'number') continue;
+          if (isHost && typeof value.inCarId === 'string') {
+            const drivenCar = s.cars.find((car) => car.id === value.inCarId);
+            if (drivenCar) {
+              drivenCar.x = value.x; drivenCar.y = value.y;
+              if (typeof value.facingAngle === 'number') drivenCar.angle = value.facingAngle;
+              drivenCar.isOccupied = true; drivenCar.hasDriver = true; drivenCar.driverType = 'player';
+            }
+          }
           seen.add(id);
           const existing = s.remotePlayers.get(id);
           const remote = {
