@@ -132,10 +132,13 @@ export function StreetGangStar({ onBack, onToast, language = 'en', initialCountr
     const purchaseKey = weaponPurchaseKeysRef.current[wKey] || `weapon_${wKey}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     weaponPurchaseKeysRef.current[wKey] = purchaseKey;
     setWeaponPurchaseBusy(true);
+    const purchaseController = new AbortController();
+    const purchaseTimeout = window.setTimeout(() => purchaseController.abort(), 20000);
     try {
       const response = await fetch('/api/streetgangstar/rooms', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'purchase_weapon', initData, purchaseKey, weaponKey: wKey }),
+        signal: purchaseController.signal,
       });
       const result = await response.json();
       if (!response.ok || !result?.ok) throw new Error(result?.error || 'Weapon purchase failed.');
@@ -146,8 +149,13 @@ export function StreetGangStar({ onBack, onToast, language = 'en', initialCountr
       playSfx('success'); onToast(`${t('purchased')} ${t(wDef.nameKey)} — ${Number(result.cost || wDef.price).toLocaleString()} SC deducted.`);
       setShowShopModal(false);
     } catch (error) {
-      onToast(error instanceof Error ? error.message : 'Could not buy this weapon.');
+      if (error instanceof Error && error.name === 'AbortError') {
+        onToast('Purchase timed out before confirmation. Check your SC balance before trying again; duplicate charging is protected.');
+      } else {
+        onToast(error instanceof Error ? error.message : 'Could not buy this weapon.');
+      }
     } finally {
+      window.clearTimeout(purchaseTimeout);
       setWeaponPurchaseBusy(false);
     }
   };
