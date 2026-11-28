@@ -134,6 +134,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
         const rem = s.remotePlayers.get(msg.senderId); if (rem) { rem.lastReaction = { emoji: msg.payload.emoji, until: Date.now() + 2000 }; }
       } else if (msg.type === 'driver_eject') { if (!s.ejectedDrivers.some((driver) => driver.id === msg.payload.id)) s.ejectedDrivers.push(msg.payload); } else if (msg.type === 'host_sync' && !isHost) {
         const incomingCars = Array.isArray(msg.payload.cars) ? msg.payload.cars : s.cars;
+        const p = s.player;
         if (p.inCarId) {
           const localCar = s.cars.find((car) => car.id === p.inCarId);
           const syncedCar = incomingCars.find((car: any) => car.id === p.inCarId);
