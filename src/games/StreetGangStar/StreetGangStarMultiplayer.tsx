@@ -536,7 +536,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
         const car = s.cars.find((c) => c.id === p.inCarId);
         const vehicle: any = tank || car;
         if (tank && tank.driverId && tank.driverId !== myPlayerId) { p.inCarId = null; p.x = tank.x + 54; p.y = tank.y + 18; setHudInCar(false); onToast('Your tank was hijacked. You can try to take it back.'); }
-        else if (vehicle) { const driveSpeed = tank ? (isSprinting ? 6.2 : 4.2) : (isSprinting ? 7.5 : 5.0); let dx = 0; let dy = 0; if (s.joystickMovement.isMoving) { dx = s.joystickMovement.dx; dy = s.joystickMovement.dy; } else { if (s.keys.w) dy -= 1; if (s.keys.s) dy += 1; if (s.keys.a) dx -= 1; if (s.keys.d) dx += 1; } if (dx && dy) { dx *= 0.7071; dy *= 0.7071; } vehicle.x = Math.max(80, Math.min(cityData.mapWidth - 80, vehicle.x + dx * driveSpeed)); vehicle.y = Math.max(80, Math.min(cityData.mapHeight - 80, vehicle.y + dy * driveSpeed)); if (tank && (dx || dy)) tank.facingAngle = Math.atan2(dy, dx); p.x = vehicle.x; p.y = vehicle.y; }
+        else if (vehicle) { const driveSpeed = tank ? (isSprinting ? 6.2 : 4.2) : (isSprinting ? 7.5 : 5.0); let dx = 0; let dy = 0; if (s.joystickMovement.isMoving) { dx = s.joystickMovement.dx; dy = s.joystickMovement.dy; } else { if (s.keys.w) dy -= 1; if (s.keys.s) dy += 1; if (s.keys.a) dx -= 1; if (s.keys.d) dx += 1; } if (dx && dy) { dx *= 0.7071; dy *= 0.7071; } if (dx || dy) { const heading = Math.atan2(dy, dx); if (tank) tank.facingAngle = heading; else { vehicle.angle = heading; p.facingAngle = heading; } } vehicle.x = Math.max(80, Math.min(cityData.mapWidth - 80, vehicle.x + dx * driveSpeed)); vehicle.y = Math.max(80, Math.min(cityData.mapHeight - 80, vehicle.y + dy * driveSpeed)); p.x = vehicle.x; p.y = vehicle.y; }
       } else {
         const moveSpeed = isSprinting ? p.speed * 1.65 : p.speed; let dx = 0; let dy = 0;
         if (s.joystickMovement.isMoving) { dx = s.joystickMovement.dx; dy = s.joystickMovement.dy; if (!s.isMouseActive) { p.facingAngle = Math.atan2(dy, dx); } } else { if (s.keys.w) dy -= 1; if (s.keys.s) dy += 1; if (s.keys.a) dx -= 1; if (s.keys.d) dx += 1; if (dx !== 0 && dy !== 0) { dx *= 0.7071; dy *= 0.7071; } }
@@ -623,6 +623,24 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
             }
           }
           if (civilianHit) continue;
+          // Vehicle damage is authoritative on the host. Ordinary car drivers bail out as soon as their car is hit.
+          for (let cIdx = s.cars.length - 1; cIdx >= 0; cIdx--) {
+            const car = s.cars[cIdx];
+            if (distToSegment(car.x, car.y, l.x1, l.y1, l.x2, l.y2) >= 48) continue;
+            car.health -= 1;
+            s.lasers.splice(lIdx, 1);
+            for (let sp = 0; sp < 6; sp++) s.sparks.push({ x: car.x, y: car.y, vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8, color: '#F97316', life: 16 });
+            if (car.isOccupied) { car.isOccupied = false; car.hasDriver = false; car.driverType = null; }
+            if (p.inCarId === car.id) {
+              p.inCarId = null; p.x = car.x + 42; p.y = car.y + 24; p.facingAngle = Math.atan2(p.y - l.y1, p.x - l.x1);
+              setHudInCar(false); onToast('YOUR CAR IS UNDER ATTACK! You jumped out — run for cover!');
+            }
+            if (car.health <= 0) {
+              for (let sp = 0; sp < 18; sp++) s.sparks.push({ x: car.x, y: car.y, vx: (Math.random() - 0.5) * 12, vy: (Math.random() - 0.5) * 12, color: sp % 2 ? '#EF4444' : '#FACC15', life: 24 });
+              s.cars.splice(cIdx, 1);
+            }
+            continue;
+          }
           // ENEMY HITS YOU - ARMOUR FIRST, THEN 15 PLAYER HITS
           const occupiedTank = p.inCarId ? s.gangsters.find((g) => g.id === p.inCarId && g.vehicleType === 'tank') : undefined;
           if (occupiedTank && distToSegment(occupiedTank.x, occupiedTank.y, l.x1, l.y1, l.x2, l.y2) < 54) {
@@ -675,7 +693,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
       ctx.fillStyle = cityData.theme.groundGrassColor; ctx.fillRect(0, 0, cityData.mapWidth, cityData.mapHeight);
       cityData.roads.forEach((road) => { ctx.fillStyle = cityData.theme.asphaltColor; ctx.fillRect(road.x, road.y, road.width, road.height); ctx.strokeStyle = cityData.theme.roadMarkingColor; ctx.lineWidth = 2.5; ctx.setLineDash([25, 25]); if (road.direction === 'horizontal') { const midY = road.y + road.height / 2; ctx.beginPath(); ctx.moveTo(road.x, midY); ctx.lineTo(road.x + road.width, midY); ctx.stroke(); } else { const midX = road.x + road.width / 2; ctx.beginPath(); ctx.moveTo(midX, road.y); ctx.lineTo(midX, road.y + road.height); ctx.stroke(); } ctx.setLineDash([]); });
       cityData.buildings.forEach((bld) => { ctx.fillStyle = bld.wallColor; ctx.fillRect(bld.x, bld.y, bld.width, bld.height); ctx.strokeStyle = bld.roofColor; ctx.lineWidth = 5; ctx.strokeRect(bld.x + 6, bld.y + 6, bld.width - 12, bld.height - 12); });
-      s.cars.forEach((car) => { ctx.save(); ctx.translate(car.x, car.y); ctx.fillStyle = car.color; ctx.beginPath(); ctx.roundRect(-car.width / 2, -car.height / 2, car.width, car.height, 6); ctx.fill(); ctx.fillStyle = '#0F172A'; ctx.fillRect(-car.width / 4, -car.height / 4, car.width / 2, car.height / 2); ctx.fillStyle = '#FEF08A'; if (car.direction === 'horizontal') { ctx.fillRect(car.width / 2 - 3, -car.height / 2 + 2, 4, 4); ctx.fillRect(car.width / 2 - 3, car.height / 2 - 6, 4, 4); } else { ctx.fillRect(-car.width / 2 + 2, car.height / 2 - 3, 4, 4); ctx.fillRect(car.width / 2 - 6, car.height / 2 - 3, 4, 4); } ctx.restore(); });
+      s.cars.forEach((car) => { ctx.save(); ctx.translate(car.x, car.y); if (car.isOccupied) ctx.rotate(car.angle || 0); ctx.fillStyle = car.color; ctx.beginPath(); ctx.roundRect(-car.width / 2, -car.height / 2, car.width, car.height, 6); ctx.fill(); ctx.fillStyle = '#0F172A'; ctx.fillRect(-car.width / 4, -car.height / 4, car.width / 2, car.height / 2); ctx.fillStyle = '#FEF08A'; if (car.direction === 'horizontal') { ctx.fillRect(car.width / 2 - 3, -car.height / 2 + 2, 4, 4); ctx.fillRect(car.width / 2 - 3, car.height / 2 - 6, 4, 4); } else { ctx.fillRect(-car.width / 2 + 2, car.height / 2 - 3, 4, 4); ctx.fillRect(car.width / 2 - 6, car.height / 2 - 3, 4, 4); } ctx.restore(); });
       s.gangsters.forEach((g) => {
         if (g.vehicleType === 'tank') {
           ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(g.facingAngle);
@@ -706,6 +724,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
 
       s.ejectedDrivers.forEach((driver) => { const fall = driver.state === 'falling' ? Math.min(1, (now - driver.stateAt) / 520) : 1; ctx.save(); ctx.globalAlpha = 1 - fall * 0.12; drawHuman(ctx, driver.x, driver.y, driver.facingAngle, '#94A3B8', false, 'red', 0, false); ctx.restore(); });
       s.remotePlayers.forEach((rem) => {
+        if (rem.inCarId) return;
         const shirt = rem.team === 'blue' ? '#0EA5E9' : '#DC2626';
         drawHuman(ctx, rem.x, rem.y, rem.facingAngle, shirt, false, rem.team, rem.jumpOffset || 0, rem.isCover);
         ctx.save(); ctx.translate(rem.x, rem.y - (rem.jumpOffset || 0)); ctx.fillStyle = '#FFF'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(rem.name, 0, -20); if (rem.lastReaction && now < rem.lastReaction.until) { ctx.font = '16px sans-serif'; ctx.fillText(rem.lastReaction.emoji, 0, -32); } ctx.fillStyle = '#000'; ctx.fillRect(-14, -28, 28, 4); ctx.fillStyle = '#22C55E'; ctx.fillRect(-14, -28, 28 * Math.max(0, Math.min(1, rem.health / 100)), 4); ctx.restore();
