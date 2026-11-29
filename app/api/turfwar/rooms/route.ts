@@ -128,7 +128,7 @@ export async function POST(request: Request) {
     const roomCode = clean(body?.roomCode, 12, '').toUpperCase();
     if (!/^TURF-[A-Z0-9]{4}$/.test(roomCode)) return NextResponse.json({ error: 'Invalid Turf War room code.' }, { status: 400 });
     const { data: room, error: roomError } = await db.from('streetlife_turfwar_rooms')
-      .select('room_code, host_telegram_id, status, expires_at').eq('room_code', roomCode).maybeSingle();
+      .select('room_code, host_telegram_id, status, expires_at, music_object_path').eq('room_code', roomCode).maybeSingle();
     if (roomError) throw roomError;
     if (!room || new Date(room.expires_at).getTime() <= Date.now()) return NextResponse.json({ error: 'This Turf War room has expired.' }, { status: 404 });
     const { data: membership, error: memberError } = await db.from('streetlife_turfwar_room_players')
@@ -171,7 +171,12 @@ export async function POST(request: Request) {
 
     if (action === 'leave') {
       if (membership.is_host) {
-        await db.from('streetlife_turfwar_rooms').update({ expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString() }).eq('room_code', roomCode);
+        await db.from('streetlife_turfwar_rooms').update({
+          expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+          music_object_path: null, music_title: null, music_started_at: null,
+          music_updated_at: new Date().toISOString(),
+        }).eq('room_code', roomCode);
+        if (room.music_object_path) await db.storage.from('streetlife-room-music').remove([room.music_object_path]);
       } else {
         const { error } = await db.from('streetlife_turfwar_room_players').delete().eq('room_code', roomCode).eq('telegram_id', telegramId);
         if (error) throw error;
