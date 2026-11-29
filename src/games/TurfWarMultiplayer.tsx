@@ -7,6 +7,7 @@ import { addGameCoins } from '@/lib/storage';
 import { showAdsgramRewardedAd } from '@/lib/adsgram';
 import confetti from 'canvas-confetti';
 import { useLanguage } from '@/src/contexts/LanguageContext';
+import { TurfWarMusicDock } from './TurfWarMusicDock';
 
 export interface TurfWarMultiplayerProps { onBack: () => void; onBackHome?: () => void; onToast: (msg: string) => void; currentCoins: number; initialRoomCode?: string; }
 interface PlayerState { id: string; name: string; role: TurfRole; x: number; y: number; vx: number; vy: number; angle: number; hp: number; maxHp: number; armor: number; maxArmor: number; kills: number; score: number; color: string; isMe: boolean; isAlive: boolean; isFiring: boolean; ammo: number; maxAmmo: number; isReloading: boolean; reloadProgress: number; hitCount: number; inTankId: string | null; insideBuildingId: string | null; }
@@ -442,6 +443,7 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
 
   return (
     <div className="relative w-full h-screen bg-slate-950 overflow-hidden select-none font-sans text-white">
+      <TurfWarMusicDock roomCode={roomCode} isHost={isHost} />
       <canvas ref={canvasRef} width={typeof window !== 'undefined' ? window.innerWidth : 1200} height={typeof window !== 'undefined' ? window.innerHeight : 800} className="w-full h-full block" />
       <div className="absolute top-0 left-0 right-0 p-2 bg-gradient-to-b from-slate-950/90 via-slate-950/60 to-transparent flex items-center justify-between z-20 pointer-events-none">
         <div className="flex items-center gap-2 pointer-events-auto">
