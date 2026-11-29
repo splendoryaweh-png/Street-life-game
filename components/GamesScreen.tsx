@@ -11,6 +11,7 @@ import { StreetSlot } from './games/StreetSlot';
 import { StreetFlip } from './games/StreetFlip';
 import { StreetGalaxyShooterModal } from './StreetGalaxyShooterModal';
 import { StreetGangStarHub } from '@/src/games/StreetGangStar';
+import { StreetLifeMusicDock } from './StreetLifeMusicDock';
 import { playClickSound } from '@/lib/sound';
 import { useLanguage } from '@/src/contexts/LanguageContext';
 import {
@@ -64,35 +65,35 @@ export function GamesScreen({ gameState, onToast, onGameActiveChange, onBackHome
 
   // FULL-SCREEN GAME LAUNCH ROUTING
   if (activeGame === 'race') {
-    return <StreetRace3D onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} />;
+    return <><StreetRace3D onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} /><StreetLifeMusicDock /></>;
   }
 
   if (activeGame === 'rider') {
-    return <StreetRider3D onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} />;
+    return <><StreetRider3D onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} /><StreetLifeMusicDock /></>;
   }
 
   if (activeGame === 'turf') {
-    return <TurfWar2D onBack={handleExitGame} onBackHome={onBackHome} onToast={onToast} currentCoins={gameState.streetCoin} />;
+    return <><TurfWar2D onBack={handleExitGame} onBackHome={onBackHome} onToast={onToast} currentCoins={gameState.streetCoin} /><StreetLifeMusicDock /></>;
   }
 
   if (activeGame === 'crush') {
-    return <StreetCrush onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} />;
+    return <><StreetCrush onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} /><StreetLifeMusicDock /></>;
   }
 
   if (activeGame === 'dice') {
-    return <StreetDiceLudo onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} />;
+    return <><StreetDiceLudo onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} /><StreetLifeMusicDock /></>;
   }
 
   if (activeGame === 'slot') {
-    return <StreetSlot onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} />;
+    return <><StreetSlot onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} /><StreetLifeMusicDock /></>;
   }
 
   if (activeGame === 'flip') {
-    return <StreetFlip onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} />;
+    return <><StreetFlip onBack={handleExitGame} onToast={onToast} currentCoins={gameState.streetCoin} /><StreetLifeMusicDock /></>;
   }
 
   if (activeGame === 'gangstar') {
-    return <StreetGangStarHub onBack={handleExitGame} onToast={onToast} />;
+    return <><StreetGangStarHub onBack={handleExitGame} onToast={onToast} /><StreetLifeMusicDock /></>;
   }
 
   return (
@@ -564,6 +565,7 @@ export function GamesScreen({ gameState, onToast, onGameActiveChange, onBackHome
       )}
 
       {/* Street Shooter Modal integration */}
+      {isShooterOpen && <StreetLifeMusicDock />}
       <StreetGalaxyShooterModal
         isOpen={isShooterOpen}
         onClose={() => setIsShooterOpen(false)}
