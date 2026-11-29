@@ -22,7 +22,11 @@ function makeRoomCode(): string {
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const contentType = request.headers.get('content-type') || '';
+    const isMultipart = contentType.includes('multipart/form-data');
+    const form = isMultipart ? await request.formData() : null;
+    const body: any = isMultipart ? Object.fromEntries(form!.entries()) : await request.json();
+    const audio = isMultipart ? form!.get('audio') : null;
     const user = verifyTelegramInitData(String(body?.initData || ''));
     const db = createSupabaseServiceClient();
 
@@ -34,7 +38,7 @@ export async function POST(request: Request) {
     if (playerError) throw playerError;
     if (!player) return NextResponse.json({ error: 'Register your Street Life account before joining a match.' }, { status: 403 });
 
-    const action = body?.action;
+    const action = isMultipart ? 'music_upload' : body?.action;
 
     if (action === 'get_balance') {
       return NextResponse.json({ ok: true, balance: Number(player.coins) || 0 });
@@ -146,11 +150,52 @@ export async function POST(request: Request) {
     const roomCode = cleanText(body?.roomCode, 8, '').toUpperCase();
     if (!/^[A-Z0-9]{5,8}$/.test(roomCode)) return NextResponse.json({ error: 'Enter a valid room code.' }, { status: 400 });
     const { data: room, error: roomError } = await db.from('streetgangstar_rooms')
-      .select('id, room_code, host_telegram_id, country_code, status, max_players, room_state, expires_at')
+      .select('id, room_code, host_telegram_id, country_code, status, max_players, room_state, expires_at, music_object_path, music_title, music_started_at')
       .eq('room_code', roomCode).maybeSingle();
     if (roomError) throw roomError;
     if (!room || room.status === 'closed' || new Date(room.expires_at).getTime() <= Date.now()) {
       return NextResponse.json({ error: 'This room is no longer available.' }, { status: 404 });
+    }
+
+    if (['music_state','music_stop','music_upload'].includes(action)) {
+      const { data: membership, error: memberError } = await db.from('streetgangstar_room_players')
+        .select('is_host').eq('room_id', room.id).eq('telegram_id', user.id).maybeSingle();
+      if (memberError) throw memberError;
+      if (!membership) return NextResponse.json({ error: 'You are not a member of this room.' }, { status: 403 });
+      if (action === 'music_upload') {
+        if (!membership.is_host) return NextResponse.json({ error: 'Only the host can share room music.' }, { status: 403 });
+        const file = audio as File | null;
+        const allowed = ['audio/mpeg','audio/mp4','audio/aac','audio/wav','audio/ogg','audio/webm','audio/x-m4a'];
+        if (!file || !file.type.startsWith('audio/') || !allowed.includes(file.type) || file.size <= 0 || file.size > 12 * 1024 * 1024) {
+          return NextResponse.json({ error: 'Choose an MP3, M4A, WAV or OGG file smaller than 12 MB.' }, { status: 400 });
+        }
+        const path = `gangstar/${room.room_code}/${user.id}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-80)}`;
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const { error: uploadError } = await db.storage.from('streetlife-room-music').upload(path, bytes, { contentType: file.type, upsert: false });
+        if (uploadError) throw uploadError;
+        if (room.music_object_path) await db.storage.from('streetlife-room-music').remove([room.music_object_path]);
+        const { error: updateError } = await db.from('streetgangstar_rooms').update({
+          music_object_path: path, music_title: file.name.replace(/\\.[^.]+$/, '').slice(0,80) || 'Host Music',
+          music_started_at: new Date().toISOString(), music_updated_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }).eq('id', room.id).eq('host_telegram_id', user.id);
+        if (updateError) throw updateError;
+      } else if (action === 'music_stop') {
+        if (!membership.is_host) return NextResponse.json({ error: 'Only the host can stop shared music.' }, { status: 403 });
+        if (room.music_object_path) await db.storage.from('streetlife-room-music').remove([room.music_object_path]);
+        const { error: updateError } = await db.from('streetgangstar_rooms').update({
+          music_object_path: null, music_title: null, music_started_at: null, music_updated_at: new Date().toISOString(),
+        }).eq('id', room.id).eq('host_telegram_id', user.id);
+        if (updateError) throw updateError;
+        return NextResponse.json({ ok: true, available: false }, { headers: { 'Cache-Control': 'no-store' } });
+      }
+      const { data: current, error: currentError } = await db.from('streetgangstar_rooms')
+        .select('music_object_path,music_title,music_started_at').eq('id', room.id).maybeSingle();
+      if (currentError) throw currentError;
+      if (!current?.music_object_path) return NextResponse.json({ ok: true, available: false, isHost: membership.is_host }, { headers: { 'Cache-Control': 'no-store' } });
+      const { data: signed, error: signedError } = await db.storage.from('streetlife-room-music').createSignedUrl(current.music_object_path, 300);
+      if (signedError) throw signedError;
+      return NextResponse.json({ ok: true, available: true, isHost: membership.is_host, title: current.music_title, startedAt: current.music_started_at, url: signed.signedUrl }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
     if (action === 'poll') {
