@@ -175,7 +175,7 @@ export async function POST(request: Request) {
         if (uploadError) throw uploadError;
         if (room.music_object_path) await db.storage.from('streetlife-room-music').remove([room.music_object_path]);
         const { error: updateError } = await db.from('streetgangstar_rooms').update({
-          music_object_path: path, music_title: file.name.replace(/\\.[^.]+$/, '').slice(0,80) || 'Host Music',
+          music_object_path: path, music_title: file.name.replace(/\.[^.]+$/, '').slice(0,80) || 'Host Music',
           music_started_at: new Date().toISOString(), music_updated_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         }).eq('id', room.id).eq('host_telegram_id', user.id);
