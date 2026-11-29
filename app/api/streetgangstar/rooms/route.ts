@@ -235,7 +235,12 @@ export async function POST(request: Request) {
       if (memberError) throw memberError;
       if (!membership) return NextResponse.json({ ok: true, alreadyLeft: true });
       if (membership.is_host) {
-        // Keep the host seat so the same Telegram account can recover the room.
+        // Host departure ends shared playback immediately, while reserving the seat for recovery.
+        if (room.music_object_path) await db.storage.from('streetlife-room-music').remove([room.music_object_path]);
+        await db.from('streetgangstar_rooms').update({
+          music_object_path: null, music_title: null, music_started_at: null,
+          music_updated_at: new Date().toISOString(),
+        }).eq('id', room.id).eq('host_telegram_id', user.id);
         await db.from('streetgangstar_room_players').update({ last_seen_at: new Date(Date.now() - 30 * 60 * 1000).toISOString() })
           .eq('room_id', room.id).eq('telegram_id', user.id);
       } else {
