@@ -30,7 +30,7 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.ok) throw new Error(data.error || 'Room music is unavailable.');
     return data;
-  }, [roomCode]);
+  }, [roomCode, apiEndpoint, game]);
 
   const refresh = useCallback(async () => {
     try {
