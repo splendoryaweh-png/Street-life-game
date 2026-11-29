@@ -76,6 +76,8 @@ export function TurfWarLobby({
   const { t } = useLanguage();
   const [myId] = useState<string>(() => {
     if (typeof window !== 'undefined') {
+      const telegramId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
+      if (telegramId) return String(telegramId);
       let saved = localStorage.getItem('street_turf_player_id');
       if (!saved) {
         saved = `turf_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
@@ -109,222 +111,154 @@ export function TurfWarLobby({
   const [inRoom, setInRoom] = useState<boolean>(false);
   const [players, setPlayers] = useState<TurfLobbyPlayer[]>([]);
   const [copied, setCopied] = useState<boolean>(false);
-  const channelRef = useRef<BroadcastChannel | null>(null);
+  const startedRef = useRef(false);
 
-  // Auto join if initialRoomCode provided
+  const roomRequest = async (action: string, extra: Record<string, unknown> = {}) => {
+    const initData = window.Telegram?.WebApp?.initData || '';
+    const response = await fetch('/api/turfwar/rooms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      cache: 'no-store',
+      body: JSON.stringify({
+        action, initData, playerName: myName, role: myRole, avatar: myAvatar, color: myColor, ...extra,
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data?.ok) throw new Error(data?.error || 'Could not connect to the Turf War room.');
+    return data;
+  };
+
+  // Auto-join shared invite links using the same server-backed room flow.
   useEffect(() => {
-    if (initialRoomCode) {
-      joinRoomWithCode(initialRoomCode, false);
-    }
+    if (initialRoomCode) joinRoomWithCode(initialRoomCode, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialRoomCode]);
 
-  // Connect BroadcastChannel for Lobby Sync
+  // Cross-device lobby presence and host-start updates are polled from the server.
   useEffect(() => {
     if (!roomCode || !inRoom) return;
-
-    const channel = new BroadcastChannel(`turfwar_lobby_${roomCode}`);
-    channelRef.current = channel;
-
-    // Announce my presence
-    const myPlayerObj: TurfLobbyPlayer = {
-      id: myId,
-      name: myName,
-      role: myRole,
-      avatar: myAvatar,
-      color: myColor,
-      isHost,
-      ready: isHost,
-      ping: Math.floor(15 + Math.random() * 25),
-    };
-
-    channel.postMessage({
-      type: 'PLAYER_JOIN',
-      player: myPlayerObj,
-    });
-
-    channel.onmessage = (event) => {
-      const data = event.data;
-      if (!data) return;
-
-      if (data.type === 'PLAYER_JOIN') {
-        const newP: TurfLobbyPlayer = data.player;
-        if (newP.id !== myId) {
-          setPlayers((prev) => {
-            const filtered = prev.filter((p) => p.id !== newP.id);
-            if (filtered.length >= 4) return filtered;
-            return [...filtered, newP];
-          });
-          onToast(t('turf_toast_player_joined', '{name} joined the squad!').replace('{name}', newP.name));
+    let active = true;
+    const poll = async () => {
+      try {
+        const data = await roomRequest('poll', { roomCode });
+        if (!active) return;
+        setPlayers(data.players || []);
+        if (data.status === 'started' && !startedRef.current) {
+          startedRef.current = true;
+          const current = (data.players || []) as TurfLobbyPlayer[];
           playSuccessSound();
-
-          // Host replies with existing players
-          if (isHost) {
-            channel.postMessage({
-              type: 'SYNC_PLAYERS',
-              players: [myPlayerObj, ...players.filter((p) => p.id !== newP.id), newP],
-            });
-          }
+          onToast(t('turf_toast_match_started', 'Match started! Loading 1-Hour Turf Warzone...'));
+          onStartMatch(roomCode, isHost, myRole, current);
         }
-      } else if (data.type === 'SYNC_PLAYERS') {
-        const synced: TurfLobbyPlayer[] = data.players;
-        setPlayers(synced);
-      } else if (data.type === 'READY_TOGGLE') {
-        setPlayers((prev) =>
-          prev.map((p) => (p.id === data.playerId ? { ...p, ready: data.ready } : p))
-        );
-      } else if (data.type === 'ROLE_CHANGE') {
-        setPlayers((prev) =>
-          prev.map((p) => (p.id === data.playerId ? { ...p, role: data.role } : p))
-        );
-      } else if (data.type === 'START_MATCH') {
-        playSuccessSound();
-        onToast(t('turf_toast_match_started', 'Match started! Loading 1-Hour Turf Warzone...'));
-        onStartMatch(roomCode, isHost, myRole, data.players || players);
-      } else if (data.type === 'PLAYER_LEAVE') {
-        setPlayers((prev) => prev.filter((p) => p.id !== data.playerId));
+      } catch (error) {
+        if (!active) return;
+        const message = error instanceof Error ? error.message : 'Lost connection to the Turf War room.';
+        if (/expired|not a member|not found/i.test(message)) {
+          onToast(message);
+          setInRoom(false);
+        }
       }
     };
+    void poll();
+    const timer = window.setInterval(poll, 1200);
+    return () => { active = false; window.clearInterval(timer); };
+    // room identity controls this polling lifecycle; roomRequest reads current profile state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomCode, inRoom]);
 
-    return () => {
-      channel.postMessage({ type: 'PLAYER_LEAVE', playerId: myId });
-      channel.close();
-    };
-  }, [roomCode, inRoom, isHost, myId, myName, myRole, myAvatar, myColor, onStartMatch, onToast, players]);
-
-  // Create Room
-  const handleCreateRoom = () => {
+  // Create a room on the shared server so every Telegram device can discover it.
+  const handleCreateRoom = async () => {
     playClickSound();
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let codePart = '';
-    for (let i = 0; i < 4; i++) {
-      codePart += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
-    }
-    const newCode = `TURF-${codePart}`;
-    setRoomCode(newCode);
-    setIsHost(true);
-
-    const hostPlayer: TurfLobbyPlayer = {
-      id: myId,
-      name: myName,
-      role: myRole,
-      avatar: myAvatar,
-      color: myColor,
-      isHost: true,
-      ready: true,
-      ping: 20,
-    };
-    setPlayers([hostPlayer]);
-    setInRoom(true);
-
-    // Save in public active rooms list for random join
     try {
-      const active = JSON.parse(localStorage.getItem('turf_public_rooms') || '[]');
-      active.unshift({ code: newCode, createdAt: Date.now() });
-      localStorage.setItem('turf_public_rooms', JSON.stringify(active.slice(0, 10)));
-    } catch {}
-
-    onToast(t('turf_toast_room_created', 'Squad Room Created: {code}').replace('{code}', newCode));
+      const data = await roomRequest('create');
+      startedRef.current = false;
+      setRoomCode(data.roomCode);
+      setIsHost(true);
+      setPlayers(data.players || []);
+      setInRoom(true);
+      onToast(t('turf_toast_room_created', 'Squad Room Created: {code}').replace('{code}', data.roomCode));
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : 'Could not create Turf War room.');
+    }
   };
 
-  // Join Room with Code
-  const joinRoomWithCode = (targetCode: string, host = false) => {
+  // Join by code using server membership, not browser-local BroadcastChannel.
+  const joinRoomWithCode = async (targetCode: string, host = false) => {
     const clean = targetCode.trim().toUpperCase();
     if (!clean) {
       onToast(t('turf_toast_valid_room', 'Enter a valid room code!'));
       return;
     }
     playClickSound();
-    setRoomCode(clean);
-    setIsHost(host);
-
-    const me: TurfLobbyPlayer = {
-      id: myId,
-      name: myName,
-      role: myRole,
-      avatar: myAvatar,
-      color: myColor,
-      isHost: host,
-      ready: host,
-      ping: Math.floor(18 + Math.random() * 20),
-    };
-    setPlayers([me]);
-    setInRoom(true);
-    onToast(t('turf_toast_joined_room', 'Joined room {code}! Connecting...').replace('{code}', clean));
-  };
-
-  // Random Join
-  const handleRandomJoin = () => {
-    playClickSound();
-    let foundCode = '';
     try {
-      const active = JSON.parse(localStorage.getItem('turf_public_rooms') || '[]');
-      const valid = active.filter((r: any) => Date.now() - r.createdAt < 30 * 60 * 1000);
-      if (valid.length > 0) {
-        foundCode = valid[Math.floor(Math.random() * valid.length)].code;
-      }
-    } catch {}
-
-    if (foundCode) {
-      joinRoomWithCode(foundCode, false);
-    } else {
-      handleCreateRoom();
+      const data = await roomRequest('join', { roomCode: clean });
+      startedRef.current = false;
+      setRoomCode(data.roomCode);
+      setIsHost(Boolean(data.isHost || host));
+      setPlayers(data.players || []);
+      setInRoom(true);
+      onToast(t('turf_toast_joined_room', 'Joined room {code}! Connecting...').replace('{code}', data.roomCode));
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : 'Could not join this Turf War room.');
     }
   };
 
-  // Ready Toggle
-  const handleToggleReady = () => {
+  // Random join searches the same live server room list as manual code joining.
+  const handleRandomJoin = async () => {
     playClickSound();
-    setPlayers((prev) =>
-      prev.map((p) => {
-        if (p.id === myId) {
-          const nextReady = !p.ready;
-          if (channelRef.current) {
-            channelRef.current.postMessage({
-              type: 'READY_TOGGLE',
-              playerId: myId,
-              ready: nextReady,
-            });
-          }
-          return { ...p, ready: nextReady };
-        }
-        return p;
-      })
-    );
+    try {
+      const data = await roomRequest('random_join');
+      startedRef.current = false;
+      setRoomCode(data.roomCode);
+      setIsHost(false);
+      setPlayers(data.players || []);
+      setInRoom(true);
+      onToast(t('turf_toast_joined_room', 'Joined room {code}! Connecting...').replace('{code}', data.roomCode));
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : 'No open Turf War room is available.');
+    }
   };
 
-  // Role Change
-  const handleChangeRole = (role: TurfRole) => {
+  const handleToggleReady = async () => {
+    playClickSound();
+    const current = players.find((p) => p.id === myId);
+    const nextReady = !current?.ready;
+    setPlayers((prev) => prev.map((p) => p.id === myId ? { ...p, ready: nextReady } : p));
+    try { await roomRequest('ready', { roomCode, ready: nextReady }); }
+    catch (error) { onToast(error instanceof Error ? error.message : 'Could not update ready status.'); }
+  };
+
+  const handleChangeRole = async (role: TurfRole) => {
     playClickSound();
     setMyRole(role);
-    setPlayers((prev) =>
-      prev.map((p) => {
-        if (p.id === myId) {
-          if (channelRef.current) {
-            channelRef.current.postMessage({
-              type: 'ROLE_CHANGE',
-              playerId: myId,
-              role,
-            });
-          }
-          return { ...p, role };
-        }
-        return p;
-      })
-    );
+    setPlayers((prev) => prev.map((p) => p.id === myId ? { ...p, role } : p));
+    if (inRoom && roomCode) {
+      try { await roomRequest('role', { roomCode, role }); }
+      catch (error) { onToast(error instanceof Error ? error.message : 'Could not update your role.'); }
+    }
   };
 
-  // Host Starts Match
-  const handleHostStart = () => {
-    if (!isHost) return;
+  const handleHostStart = async () => {
+    if (!isHost || !roomCode) return;
     playSuccessSound();
-    if (channelRef.current) {
-      channelRef.current.postMessage({
-        type: 'START_MATCH',
-        players,
-      });
+    try {
+      const data = await roomRequest('start', { roomCode });
+      const matchPlayers = (data.players || players) as TurfLobbyPlayer[];
+      setPlayers(matchPlayers);
+      startedRef.current = true;
+      onStartMatch(roomCode, true, myRole, matchPlayers);
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : 'Could not start Turf War.');
     }
-    onStartMatch(roomCode, true, myRole, players);
+  };
+
+  const handleLeaveRoom = async () => {
+    try { await roomRequest('leave', { roomCode }); } catch {}
+    startedRef.current = false;
+    setInRoom(false);
+    setRoomCode('');
+    setPlayers([]);
+    setIsHost(false);
   };
 
   // Copy Room Code
@@ -549,7 +483,7 @@ export function TurfWarLobby({
           <button
             onClick={() => {
               playClickSound();
-              setInRoom(false);
+              void handleLeaveRoom();
             }}
             type="button"
             className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-gray-300"
@@ -589,7 +523,7 @@ export function TurfWarLobby({
         <div className="space-y-2.5 mb-4">
           <div className="flex items-center justify-between px-1">
             <span className="text-xs font-black uppercase text-gray-400">{t('turf_squad_members', 'Squad Members (Max 4)')}</span>
-            <span className="text-[10px] font-mono text-emerald-400">BroadcastChannel P2P</span>
+            <span className="text-[10px] font-mono text-emerald-400">Live server sync</span>
           </div>
 
           {[0, 1, 2, 3].map((slotIdx) => {
