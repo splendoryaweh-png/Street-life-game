@@ -56,9 +56,12 @@ export function TurfWarMusicDock({ roomCode, isHost }: Props) {
   }, [api, hostStartedAt, mode]);
 
   useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 4000);
-    return () => window.clearInterval(timer);
+    const initial = window.setTimeout(() => { void refresh(); }, 0);
+    const timer = window.setInterval(() => { void refresh(); }, 4000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
   }, [refresh]);
 
   useEffect(() => {
