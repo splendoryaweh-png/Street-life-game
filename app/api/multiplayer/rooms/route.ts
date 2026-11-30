@@ -86,11 +86,12 @@ export async function POST(request: Request) {
         const { data: room, error: roomError } = await db.from('streetlife_game_rooms')
           .select('room_code,game_type,status,expires_at,max_players').eq('room_code', code).maybeSingle();
         if (roomError) throw roomError;
-        if (!room || room.game_type !== targetGame || room.status !== 'waiting' ||
+        if (!room || room.game_type !== targetGame || !['waiting','playing'].includes(room.status) ||
             new Date(room.expires_at).getTime() <= Date.now()) continue;
         const { data: existing, error: existingError } = await db.from('streetlife_game_room_players')
           .select('telegram_id').eq('room_code', code).eq('telegram_id', telegramId).maybeSingle();
         if (existingError) throw existingError;
+        if (room.status === 'playing' && !existing) continue;
         if (!existing) {
           const { count, error: countError } = await db.from('streetlife_game_room_players')
             .select('telegram_id', { count: 'exact', head: true }).eq('room_code', code);
@@ -137,8 +138,10 @@ export async function POST(request: Request) {
         .eq('room_code', roomCode).eq('telegram_id', telegramId);
       const since = Math.max(0, Number(body?.sinceEventId) || 0);
       const [{ data: players, error: playersError }, { data: events, error: eventsError }] = await Promise.all([
-        db.from('streetlife_game_room_players').select('*').eq('room_code', roomCode)
-          .gte('last_seen_at', new Date(Date.now() - 45000).toISOString()).order('created_at', { ascending: true }),
+        room.status === 'playing'
+          ? db.from('streetlife_game_room_players').select('*').eq('room_code', roomCode).order('created_at', { ascending: true })
+          : db.from('streetlife_game_room_players').select('*').eq('room_code', roomCode)
+              .gte('last_seen_at', new Date(Date.now() - 45000).toISOString()).order('created_at', { ascending: true }),
         db.from('streetlife_game_room_events').select('id,telegram_id,event_type,payload,created_at')
           .eq('room_code', roomCode).gt('id', since).order('id', { ascending: true }).limit(100),
       ]);
