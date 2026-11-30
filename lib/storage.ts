@@ -483,14 +483,12 @@ export function subscribeGameState(listener: () => void) {
         }
       } else {
         // Fallback / migration from legacy v1 individual keys
-        const storedCoin = localStorage.getItem('streetCoin');
         const storedReferral = localStorage.getItem('myReferralCode');
         const storedDevice = localStorage.getItem('deviceId');
         const storedPlayed = localStorage.getItem('hasPlayedToday');
         const storedStreak = localStorage.getItem('dailyStreak');
         const storedLastClaim = localStorage.getItem('lastClaimDate');
 
-        if (storedCoin) loadedData.streetCoin = parseInt(storedCoin, 10);
         if (storedReferral) loadedData.myReferralCode = storedReferral;
         if (storedDevice) loadedData.deviceId = storedDevice;
         if (storedPlayed) loadedData.hasPlayedToday = storedPlayed === 'true';
