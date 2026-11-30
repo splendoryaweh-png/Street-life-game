@@ -5,6 +5,10 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 const BUCKET = 'streetlife-room-music';
 const MAX_BYTES = 12 * 1024 * 1024;
+const AUDIO_MIME_BY_EXTENSION: Record<string, string> = {
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav',
+  ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', webm: 'audio/webm',
+};
 
 async function authorize(body: any) {
   const user = verifyTelegramInitData(String(body?.initData || ''));
@@ -41,14 +45,17 @@ export async function POST(request: Request) {
 
     if (action === 'upload') {
       if (!isHost) return NextResponse.json({ error: 'Only the host can share room music.' }, { status: 403 });
-      if (!audio || !audio.type.startsWith('audio/') || audio.size <= 0 || audio.size > MAX_BYTES) {
+      if (!audio || audio.size <= 0 || audio.size > MAX_BYTES) {
         return NextResponse.json({ error: 'Choose an audio file smaller than 12 MB.' }, { status: 400 });
       }
-      const allowed = ['audio/mpeg','audio/mp4','audio/aac','audio/wav','audio/ogg','audio/webm','audio/x-m4a'];
-      if (!allowed.includes(audio.type)) return NextResponse.json({ error: 'This audio format is not supported. Try MP3, M4A, WAV or OGG.' }, { status: 400 });
+      const extension = audio.name.split('.').pop()?.toLowerCase() || '';
+      const normalizedMime = AUDIO_MIME_BY_EXTENSION[extension];
+      if (!normalizedMime || (audio.type && audio.type !== 'application/octet-stream' && !audio.type.startsWith('audio/'))) {
+        return NextResponse.json({ error: 'This audio format is not supported. Try MP3, M4A, AAC, WAV or OGG.' }, { status: 400 });
+      }
       const path = `${room.room_code}/${telegramId}/${Date.now()}-${audio.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-80)}`;
       const bytes = new Uint8Array(await audio.arrayBuffer());
-      const { error: uploadError } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: audio.type, upsert: false });
+      const { error: uploadError } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: normalizedMime, upsert: false });
       if (uploadError) throw uploadError;
       if (room.music_object_path) await db.storage.from(BUCKET).remove([room.music_object_path]);
       const title = audio.name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Host Music';
