@@ -18,6 +18,7 @@ interface Particle { x: number; y: number; vx: number; vy: number; life: number;
 export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg: string) => void; currentCoins: number; initialRoomCode?: string; }> = ({ onBack, onToast, currentCoins, initialRoomCode }) => {
   const [inRace, setInRace] = useState(false);
   const [roomCode, setRoomCode] = useState(initialRoomCode || '');
+  const [isHost, setIsHost] = useState(false);
   const [myCarSkin, setMyCarSkin] = useState<RaceCarSkin>(RACE_CARS[0]);
   const myRacerId = useRef(typeof window !== 'undefined' && window.Telegram?.WebApp?.initDataUnsafe?.user?.id
     ? String(window.Telegram.WebApp.initDataUnsafe.user.id)
@@ -88,7 +89,7 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
   const handleStartRace = (code: string, host: boolean, car: RaceCarSkin, lobbyPlayers: RaceLobbyPlayer[] = []) => {
     if (!supabase) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
     if (realtimeChannelRef.current) { void supabase.removeChannel(realtimeChannelRef.current); realtimeChannelRef.current = null; }
-    roomCodeRef.current = code; setRoomCode(code); setMyCarSkin(car); setInRace(false);
+    roomCodeRef.current = code; setRoomCode(code); setMyCarSkin(car); setIsHost(host); setInRace(false);
     obstaclesRef.current = generateHighwayObstacles(code);
     racersRef.current.clear();
     const roster = lobbyPlayers.length ? lobbyPlayers : [{
