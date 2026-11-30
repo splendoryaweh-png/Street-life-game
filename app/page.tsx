@@ -22,6 +22,7 @@ import {
   applyInviteCode,
   simulateReferralInvited,
   tickGameState,
+  setAuthoritativeStreetCoin,
 } from '@/lib/storage';
 import { initTelegramWebApp, getTelegramInitData, BotNotification } from '@/lib/telegram';
 import { playCoinSound, playClickSound, playSuccessSound } from '@/lib/sound';
@@ -216,6 +217,17 @@ export default function StreetLifeApp() {
         if (!response.ok || !result.ok) {
           throw new Error(result.error || 'Player registration failed.');
         }
+        // Load the canonical account wallet only after server-side Telegram verification.
+        const balanceResponse = await fetch('/api/player/balance', {
+          method: 'GET',
+          headers: { 'x-telegram-init-data': initData },
+          cache: 'no-store',
+        });
+        const balanceResult = await balanceResponse.json().catch(() => ({}));
+        if (!balanceResponse.ok || !Number.isSafeInteger(balanceResult.coins) || balanceResult.coins < 0) {
+          throw new Error(balanceResult.error || 'Could not load your saved Street Coin balance.');
+        }
+        if (active) setAuthoritativeStreetCoin(balanceResult.coins);
       })
       .catch((error) => {
         if (active) console.error('Telegram player registration failed:', error);
