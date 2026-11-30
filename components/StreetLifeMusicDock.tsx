@@ -4,6 +4,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Music2, Pause, Play, Square, Upload, Volume2, VolumeX, X } from 'lucide-react';
 
 /** Device-local music player shared by every Street Life game. It never changes game SFX volume. */
+const AUDIO_EXTENSIONS = ['mp3','m4a','aac','wav','ogg','oga','opus','webm'];
+function isSupportedAudioFile(file: File) {
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+  return file.type.startsWith('audio/') || AUDIO_EXTENSIONS.includes(extension);
+}
 export function StreetLifeMusicDock() {
   const [open, setOpen] = useState(false);
   const [trackName, setTrackName] = useState('');
@@ -26,7 +31,7 @@ export function StreetLifeMusicDock() {
 
   const selectTrack = async (file?: File) => {
     if (!file) return;
-    if (!file.type.startsWith('audio/')) { setError('Choose an audio file.'); return; }
+    if (!isSupportedAudioFile(file)) { setError('Choose an MP3, M4A, AAC, WAV, OGG or WebM audio file.'); return; }
     if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
     const url = URL.createObjectURL(file);
     objectUrlRef.current = url;
@@ -80,7 +85,7 @@ export function StreetLifeMusicDock() {
         </header>
         <label className="block rounded-xl border border-white/10 bg-white/5 p-3">
           <span className="flex items-center gap-2 text-xs font-bold"><Upload className="h-4 w-4" /> Choose music from this phone</span>
-          <input type="file" accept="audio/*" onChange={e => void selectTrack(e.target.files?.[0])}
+          <input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.webm" onChange={e => { const file = e.target.files?.[0]; if (file) void selectTrack(file); e.currentTarget.value = ''; }}
             className="mt-2 block w-full text-[10px] text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-fuchsia-500 file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-white" />
         </label>
         {trackName && <p className="mt-2 truncate text-[10px] text-fuchsia-200">{trackName}</p>}
