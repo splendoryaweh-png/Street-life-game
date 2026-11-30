@@ -86,7 +86,7 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
   const handleStartRace = (code: string, host: boolean, car: RaceCarSkin, lobbyPlayers: RaceLobbyPlayer[] = []) => {
     if (!supabase) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
     if (realtimeChannelRef.current) { void supabase.removeChannel(realtimeChannelRef.current); realtimeChannelRef.current = null; }
-    setRoomCode(code); setMyCarSkin(car); setInRace(true);
+    setRoomCode(code); setMyCarSkin(car); setInRace(false);
     obstaclesRef.current = generateHighwayObstacles();
     racersRef.current.clear();
     const roster = lobbyPlayers.length ? lobbyPlayers : [{
@@ -118,6 +118,7 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
       if (existing) Object.assign(existing, incoming, { id: String(incoming.id), isMe: false });
       else racersRef.current.set(String(incoming.id), { ...incoming, id: String(incoming.id), isMe: false });
     }).subscribe((status) => {
+      if (status === 'SUBSCRIBED') setInRace(true);
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         onToast('Race connection interrupted. Reconnecting...');
       }
