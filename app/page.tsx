@@ -295,11 +295,17 @@ export default function StreetLifeApp() {
     if (!Number.isSafeInteger(reward) || reward <= 0 || !Number.isInteger(streak) || streak < 1 || streak > 7) {
       throw new Error('The server returned an invalid daily reward.');
     }
+    const serverBalance = Number(result.balance);
+    if (!Number.isSafeInteger(serverBalance) || serverBalance < 0) {
+      throw new Error('The server did not return a valid saved Street Coin balance.');
+    }
+    // The database has already credited the reward. Use its exact balance;
+    // never add the reward to a possibly stale value held by this browser.
+    setAuthoritativeStreetCoin(serverBalance);
     if (!result.alreadyClaimed) {
-      const newTotal = gameState.streetCoin + reward;
-      saveDailyClaim(newTotal, streak);
+      saveDailyClaim(serverBalance, streak);
       playSuccessSound();
-      showToast(`Claimed +${reward} Street Coins ${result.perk ? `& ${result.perk}` : ''}! Total: ${newTotal.toLocaleString()} SC`);
+      showToast(`Claimed +${reward} Street Coins ${result.perk ? `& ${result.perk}` : ''}! Total: ${serverBalance.toLocaleString()} SC`);
     } else {
       showToast('You have already claimed today’s server-verified reward.');
     }
