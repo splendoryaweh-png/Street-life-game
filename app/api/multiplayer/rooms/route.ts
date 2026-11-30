@@ -93,10 +93,13 @@ export async function POST(request: Request) {
         if (existingError) throw existingError;
         if (room.status === 'playing' && !existing) continue;
         if (!existing) {
-          const { count, error: countError } = await db.from('streetlife_game_room_players')
-            .select('telegram_id', { count: 'exact', head: true }).eq('room_code', code);
+          const { data: currentPlayers, error: countError } = await db.from('streetlife_game_room_players')
+            .select('telegram_id,is_bot,last_seen_at').eq('room_code', code);
           if (countError) throw countError;
-          if ((count || 0) >= room.max_players) continue;
+          const activeCount = (currentPlayers || []).filter((p: any) =>
+            Boolean(p.is_bot) || Date.now() - new Date(p.last_seen_at).getTime() < 45000
+          ).length;
+          if (activeCount >= room.max_players) continue;
           const { error: insertError } = await db.from('streetlife_game_room_players').insert({
             room_code: code, telegram_id: telegramId, player_name: playerName, avatar,
             car_skin: body?.carSkin && typeof body.carSkin === 'object' ? body.carSkin : null,
@@ -164,10 +167,13 @@ export async function POST(request: Request) {
       if (!member.is_host || room.host_telegram_id !== telegramId) {
         return NextResponse.json({ error: 'Only the host can add an AI player.' }, { status: 403 });
       }
-      const { count, error: countError } = await db.from('streetlife_game_room_players')
-        .select('telegram_id', { count: 'exact', head: true }).eq('room_code', roomCode);
+      const { data: currentPlayers, error: countError } = await db.from('streetlife_game_room_players')
+        .select('telegram_id,is_bot,last_seen_at').eq('room_code', roomCode);
       if (countError) throw countError;
-      if ((count || 0) >= room.max_players) return NextResponse.json({ error: 'This room is full.' }, { status: 409 });
+      const activeCount = (currentPlayers || []).filter((p: any) =>
+        Boolean(p.is_bot) || Date.now() - new Date(p.last_seen_at).getTime() < 45000
+      ).length;
+      if (activeCount >= room.max_players) return NextResponse.json({ error: 'This room is full.' }, { status: 409 });
       const bot = body?.bot && typeof body.bot === 'object' ? body.bot : {};
       const botId = clean(bot.id, 80);
       if (!/^bot_[a-zA-Z0-9_-]+$/.test(botId)) return NextResponse.json({ error: 'Invalid AI player.' }, { status: 400 });
