@@ -171,7 +171,7 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
     try {
       const data = await requestRoom({ action: 'join', gameType: 'race', roomCode: joinInputCode.trim(), avatar: '🏁', carSkin: selectedCar });
       startedRef.current = false;
-      setRoomCode(data.roomCode); setIsHost(false); setIsJoinedRoom(true); setIsReady(false);
+      setRoomCode(data.roomCode); setIsHost(Boolean(data.isHost)); setIsJoinedRoom(true); setIsReady(false);
       setPlayers(data.players || []);
       playClickSound(); onToast(`Joined Race Room ${data.roomCode}!`);
     } catch (error) { onToast(error instanceof Error ? error.message : 'Could not join race room.'); }
@@ -423,7 +423,21 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {RACE_CARS.map((car) => {
                 const isSelected = selectedCar.id === car.id;
-                return (
+                useEffect(() => {
+    if (!initialRoomCode || isJoinedRoom) return;
+    let active = true;
+    requestRoom({ action: 'join', gameType: 'race', roomCode: initialRoomCode, avatar: '🏁', carSkin: selectedCar })
+      .then((data) => {
+        if (!active) return;
+        startedRef.current = false;
+        setRoomCode(data.roomCode); setIsHost(Boolean(data.isHost)); setIsJoinedRoom(true);
+        setIsReady(false); setPlayers(data.players || []);
+      })
+      .catch((error) => { if (active) onToast(error instanceof Error ? error.message : 'Could not join race room.'); });
+    return () => { active = false; };
+  }, [initialRoomCode]);
+
+  return (
                   <div
                     key={car.id}
                     onClick={() => {
