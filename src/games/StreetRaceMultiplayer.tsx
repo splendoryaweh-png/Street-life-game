@@ -22,6 +22,7 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
     ? String(window.Telegram.WebApp.initDataUnsafe.user.id)
     : 'racer_' + Math.random().toString(36).substring(2, 6));
   const realtimeChannelRef = useRef<RealtimeChannel | null>(null);
+  const roomCodeRef = useRef('');
   const lastSyncAtRef = useRef(0);
   const [raceTime, setRaceTime] = useState(0);
   const [distanceKm, setDistanceKm] = useState(0);
@@ -86,7 +87,7 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
   const handleStartRace = (code: string, host: boolean, car: RaceCarSkin, lobbyPlayers: RaceLobbyPlayer[] = []) => {
     if (!supabase) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
     if (realtimeChannelRef.current) { void supabase.removeChannel(realtimeChannelRef.current); realtimeChannelRef.current = null; }
-    setRoomCode(code); setMyCarSkin(car); setInRace(false);
+    roomCodeRef.current = code; setRoomCode(code); setMyCarSkin(car); setInRace(false);
     obstaclesRef.current = generateHighwayObstacles(code);
     racersRef.current.clear();
     const roster = lobbyPlayers.length ? lobbyPlayers : [{
@@ -130,6 +131,13 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
     if (realtimeChannelRef.current && supabase) {
       void supabase.removeChannel(realtimeChannelRef.current);
       realtimeChannelRef.current = null;
+    }
+    const initData = window.Telegram?.WebApp?.initData || '';
+    if (roomCodeRef.current && initData) {
+      void fetch('/api/multiplayer/rooms', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'leave', roomCode: roomCodeRef.current, initData }),
+      }).catch(() => {});
     }
   }, []);
 
