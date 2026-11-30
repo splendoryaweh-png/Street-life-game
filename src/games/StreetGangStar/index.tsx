@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Play, Users, ArrowLeft, Volume2, VolumeX, Shield, Sparkles, MapPin, Globe } from 'lucide-react';
+import { Play, Users, ArrowLeft, Volume2, VolumeX, Shield, Sparkles, MapPin, Globe, Save, UserRound } from 'lucide-react';
 import { StreetGangStar } from './StreetGangStar';
 import { StreetGangStarMultiplayer } from './StreetGangStarMultiplayer';
 import { getGangStarText, GangStarLanguage } from './language';
@@ -16,6 +16,8 @@ interface StreetGangStarHubProps {
 export function StreetGangStarHub({ onBack, onToast }: StreetGangStarHubProps) {
   const { language: gameLanguage } = useLanguage();
   const [mode, setMode] = useState<'hub' | 'single' | 'multiplayer'>('hub');
+  const [playerName, setPlayerName] = useState<string>(() => { if (typeof window !== 'undefined') return localStorage.getItem('streetlife_game_name_gangstar') || ''; return ''; });
+  const [nameSaved, setNameSaved] = useState(false);
   const [selectedLang, setSelectedLang] = useState<string>(() => {
     return gameLanguage || 'en';
   });
@@ -89,6 +91,17 @@ export function StreetGangStarHub({ onBack, onToast }: StreetGangStarHubProps) {
             <option value="pt" className="bg-black text-white">Português (PT)</option>
           </select>
         </div>
+      </div>
+
+      {/* Street Gang Star-only player identity. Shared by this game's single and multiplayer modes. */}
+      <div className="w-full max-w-md mx-auto mb-4 rounded-2xl border border-amber-300/30 bg-black/50 p-3">
+        <label className="mb-2 flex items-center gap-2 text-[11px] font-black uppercase text-amber-200"><UserRound className="h-4 w-4" /> Street Gang Star display name</label>
+        <div className="flex gap-2">
+          <input value={playerName} onChange={(e) => { setPlayerName(e.target.value.slice(0, 20)); setNameSaved(false); }} maxLength={20} placeholder="Enter your Gang Star name" className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white outline-none focus:border-amber-300" />
+          <button type="button" onClick={() => { const clean = playerName.trim().replace(/\\s+/g, ' '); if (!clean) return; localStorage.setItem('streetlife_game_name_gangstar', clean); setPlayerName(clean); setNameSaved(true); playClickSound(); }} className="flex shrink-0 items-center gap-1 rounded-xl bg-amber-400 px-3 py-2 text-[10px] font-black text-black"><Save className="h-3.5 w-3.5" /> Save</button>
+        </div>
+        <p className="mt-1.5 text-[9px] text-slate-400">This name is used only in Street Gang Star, in both single-player and multiplayer.</p>
+        {nameSaved && <p className="mt-1 text-[10px] font-bold text-emerald-300">Gang Star name saved.</p>}
       </div>
 
       {/* Main Mode Selection Hub */}
