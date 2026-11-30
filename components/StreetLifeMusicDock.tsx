@@ -9,6 +9,15 @@ function isSupportedAudioFile(file: File) {
   const extension = file.name.split('.').pop()?.toLowerCase() || '';
   return file.type.startsWith('audio/') || AUDIO_EXTENSIONS.includes(extension);
 }
+
+/** Keep music in the ambient audio session so iOS Telegram can mix it with game SFX. */
+function allowAudioMixing() {
+  if (typeof navigator === 'undefined') return;
+  const audioSession = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+  if (audioSession) {
+    try { audioSession.type = 'ambient'; } catch { /* Older WebKit versions may not expose writable audio sessions. */ }
+  }
+}
 export function StreetLifeMusicDock() {
   const [open, setOpen] = useState(false);
   const [trackName, setTrackName] = useState('');
@@ -39,6 +48,7 @@ export function StreetLifeMusicDock() {
     setError('');
     const audio = audioRef.current;
     if (!audio) return;
+    allowAudioMixing();
     audio.src = url;
     try {
       await audio.play();
@@ -53,6 +63,7 @@ export function StreetLifeMusicDock() {
     const audio = audioRef.current;
     if (!audio || !audio.src) { setError('Choose a track from your phone first.'); return; }
     if (audio.paused) {
+      allowAudioMixing();
       try { await audio.play(); setPlaying(true); setError(''); }
       catch { setError('Playback was blocked. Tap Play again.'); }
     } else {
