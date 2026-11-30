@@ -5,6 +5,18 @@ import { Music2, Play, Pause, Square, Volume2, VolumeX, Upload, Headphones, X } 
 
 type Props = { roomCode: string; isHost: boolean; apiEndpoint?: string; game?: 'turfwar' | 'gangstar' };
 
+function syncAudioToHostPosition(audio: HTMLAudioElement, startedAt: string) {
+  const seek = () => {
+    const duration = audio.duration;
+    const started = new Date(startedAt).getTime();
+    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(started)) return;
+    const elapsed = Math.max(0, (Date.now() - started) / 1000);
+    audio.currentTime = elapsed % duration;
+  };
+  if (audio.readyState >= 1) seek();
+  else audio.addEventListener('loadedmetadata', seek, { once: true });
+}
+
 export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar/music', game = 'turfwar' }: Props) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'off' | 'mine' | 'host'>('off');
@@ -41,7 +53,13 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
       if (data.available && started && started !== hostStartedAt) {
         setHostStartedAt(started);
         hostUrlRef.current = data.url;
-        if (mode === 'host' && audioRef.current) audioRef.current.src = data.url;
+        if (mode === 'host' && audioRef.current) {
+          const audio = audioRef.current;
+          const wasPlaying = !audio.paused;
+          audio.src = data.url;
+          syncAudioToHostPosition(audio, started);
+          if (wasPlaying) void audio.play().catch(() => setError('Tap Play to resume Host Music.'));
+        }
       }
       if (!data.available) {
         setHostStartedAt('');
@@ -134,6 +152,7 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
       setHostTitle(data.title || 'Host Music');
       if (audioRef.current) {
         audioRef.current.src = data.url;
+        if (data.startedAt) syncAudioToHostPosition(audioRef.current, data.startedAt);
         await audioRef.current.play();
       }
       setMode('host');
