@@ -147,6 +147,12 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
     return () => { active = false; window.clearInterval(timer); };
   }, [isJoinedRoom, roomCode, selectedCar, onStartRace]);
 
+  useEffect(() => {
+    if (!isJoinedRoom || !roomCode) return;
+    requestRoom({ action: 'ready', roomCode, ready: isReady, carSkin: selectedCar })
+      .catch((error) => console.warn('[StreetRace] car selection sync failed:', error));
+  }, [isJoinedRoom, roomCode, isReady, selectedCar]);
+
   // Create a persistent room that can be found from any phone.
   const handleCreateRoom = async () => {
     try {
