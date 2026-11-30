@@ -374,7 +374,6 @@ function persistState(state: UserGameState) {
   try {
     const validRentExpiry = state.rentExpiry && state.rentExpiry > 0 ? state.rentExpiry : Date.now() + DEFAULT_RENT_DURATION;
     const dataToSave = {
-      streetCoin: state.streetCoin,
       myReferralCode: state.myReferralCode,
       deviceId: state.deviceId,
       hasPlayedToday: state.hasPlayedToday,
@@ -421,10 +420,8 @@ function persistState(state: UserGameState) {
       lastPostTimestamp: state.lastPostTimestamp || 0,
     };
     localStorage.setItem(SAVE_KEY_V2, JSON.stringify(dataToSave));
-    localStorage.setItem('streetCoin', state.streetCoin.toString());
     localStorage.setItem('shooterLevel', state.shooterLevel.toString());
     localStorage.setItem('rentExpiry', validRentExpiry.toString());
-    localStorage.setItem('streetLife_checksum', calculateChecksum(state.streetCoin, validRentExpiry));
 
     // Direct localStorage keys required by Prom 4, Prom 5, and Prom 6
     if (state.inventoryArray) {
@@ -486,14 +483,12 @@ export function subscribeGameState(listener: () => void) {
         }
       } else {
         // Fallback / migration from legacy v1 individual keys
-        const storedCoin = localStorage.getItem('streetCoin');
         const storedReferral = localStorage.getItem('myReferralCode');
         const storedDevice = localStorage.getItem('deviceId');
         const storedPlayed = localStorage.getItem('hasPlayedToday');
         const storedStreak = localStorage.getItem('dailyStreak');
         const storedLastClaim = localStorage.getItem('lastClaimDate');
 
-        if (storedCoin) loadedData.streetCoin = parseInt(storedCoin, 10);
         if (storedReferral) loadedData.myReferralCode = storedReferral;
         if (storedDevice) loadedData.deviceId = storedDevice;
         if (storedPlayed) loadedData.hasPlayedToday = storedPlayed === 'true';
@@ -504,17 +499,8 @@ export function subscribeGameState(listener: () => void) {
       // Generate deviceId & myReferralCode if missing
       const deviceId = loadedData.deviceId || generateDeviceId();
       const myReferralCode = loadedData.myReferralCode || generateReferralCode();
-      const storedStreetCoin = typeof loadedData.streetCoin === 'number' && Number.isSafeInteger(loadedData.streetCoin) && loadedData.streetCoin >= 0
-        ? loadedData.streetCoin
-        : 1000;
-      const checksumRentExpiryRaw = localStorage.getItem('rentExpiry') || String(loadedData.rentExpiry || 0);
-      const checksumRentExpiry = parseInt(checksumRentExpiryRaw, 10);
-      const storedCoinChecksum = localStorage.getItem('streetLife_checksum');
-      const checksumIsValid = !storedCoinChecksum || !Number.isFinite(checksumRentExpiry) || checksumRentExpiry <= 0
-        || storedCoinChecksum === calculateChecksum(storedStreetCoin, checksumRentExpiry);
-      // Fall back to the canonical 1,000-coin starting balance if a saved balance
-      // has been altered or corrupted without a matching integrity checksum.
-      const streetCoin = checksumIsValid ? storedStreetCoin : 1000;
+      // Street Coin is account data: never hydrate it from this device's browser storage.
+      const streetCoin = 1000; // temporary display value until the signed Supabase balance loads
       const hasPlayedToday = !!loadedData.hasPlayedToday;
       const dailyStreak = loadedData.dailyStreak || 1;
       const lastClaimDate = loadedData.lastClaimDate || null;
@@ -779,6 +765,14 @@ export function tickGameState(): void {
 }
 
 // Update Coin
+// Apply a balance returned by the server for the currently verified Telegram account.
+// This value is deliberately not written to localStorage.
+export function setAuthoritativeStreetCoin(amount: number): void {
+  if (!Number.isSafeInteger(amount) || amount < 0) return;
+  currentSnapshot = { ...currentSnapshot, streetCoin: amount };
+  notifyListeners();
+}
+
 export function saveCoins(amount: number): void {
   currentSnapshot = {
     ...currentSnapshot,

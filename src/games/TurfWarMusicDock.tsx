@@ -152,7 +152,8 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
     try {
       const data = await api('state');
       if (!data.available || !data.url) throw new Error('The host is not sharing music right now.');
-      stopLocal();
+      // Preserve the selected local track so players can switch back without re-uploading.
+      audioRef.current?.pause();
       hostUrlRef.current = data.url;
       setHostStartedAt(data.startedAt || '');
       setHostTitle(data.title || 'Host Music');
@@ -180,10 +181,29 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
     finally { setBusy(false); }
   };
 
+  const listenToMine = async () => {
+    if (!objectUrlRef.current || !audioRef.current) {
+      setError('Choose a song from your phone first.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      audioRef.current.src = objectUrlRef.current;
+      await audioRef.current.play();
+      setMode('mine');
+      setTitle(selectedFileRef.current?.name || title || 'My Music');
+    } catch {
+      setError('Tap Play to start your music.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const stopListening = () => {
     audioRef.current?.pause();
     if (audioRef.current) audioRef.current.removeAttribute('src');
-    if (mode === 'mine') stopLocal();
+    // Retain the selected local file for switching back later.
     setMode('off');
     setTitle('');
   };
@@ -217,7 +237,11 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
             <input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.webm" disabled={busy} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-amber-400 file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-black" onChange={e => { const file = e.target.files?.[0]; if (file) void shareHostTrack(file); e.currentTarget.value = ''; }} />
           </label>}
         </div>
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button type="button" disabled={!objectUrlRef.current || busy} onClick={() => void listenToMine()} className={`rounded-lg border px-3 py-2 text-[10px] font-black disabled:opacity-40 ${mode === 'mine' ? 'border-fuchsia-300 bg-fuchsia-500/20 text-fuchsia-100' : 'border-white/10 bg-white/5 text-slate-200'}`}>My Music</button>
+          <button type="button" disabled={!hostAvailable || busy} onClick={() => void listenToHost()} className={`rounded-lg border px-3 py-2 text-[10px] font-black disabled:opacity-40 ${mode === 'host' ? 'border-emerald-300 bg-emerald-500/20 text-emerald-100' : 'border-white/10 bg-white/5 text-slate-200'}`}>Host Music</button>
+        </div>
+        <div className="mt-2 flex items-center gap-2">
           <button type="button" onClick={() => { if (audioRef.current?.paused) void audioRef.current.play().catch(() => setError('Tap Play again to start audio.')); else audioRef.current?.pause(); }} className="rounded-lg bg-white/10 p-2"><Play className="h-4 w-4" /></button>
           <button type="button" onClick={stopListening} className="rounded-lg bg-white/10 p-2"><Square className="h-4 w-4" /></button>
           <button type="button" onClick={() => setMuted(v => !v)} className="rounded-lg bg-white/10 p-2">{muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}</button>
