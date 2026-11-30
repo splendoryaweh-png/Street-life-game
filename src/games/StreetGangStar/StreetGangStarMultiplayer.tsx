@@ -11,6 +11,8 @@ import { GangChat } from './GangChat';
 import { StreetJoystick } from './StreetJoystick';
 import { playerHealthAfterHits, tankDamagePerHit, isPlayerDown as hasReachedPlayerHitLimit } from './CombatRules';
 import { getTelegramInitData } from '@/lib/telegram';
+import { supabase } from '@/lib/supabase';
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import { TurfWarMusicDock } from '@/src/games/TurfWarMusicDock';
 
 export interface RemotePlayer { id: string; name: string; x: number; y: number; targetX: number; targetY: number; facingAngle: number; health: number; maxHealth: number; team: 'blue' | 'red'; gun: WeaponType; avatarColor: string; isCover: boolean; inCarId: string | null; jumpOffset?: number; lastReaction?: { emoji: string; until: number }; lastSeen: number; hitCount?: number; lastShotAt?: number; }
@@ -55,7 +57,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
   const [isPlayerDown, setIsPlayerDown] = useState<boolean>(false);
   const [isReviving, setIsReviving] = useState<boolean>(false);
   const reviveRequestRef = useRef<boolean>(false);
-  const channelRef = useRef<BroadcastChannel | null>(null);
+  const channelRef = useRef<RealtimeChannel | null>(null);
   const serverSyncBusyRef = useRef(false);
   const serverRoomReadyRef = useRef(false);
 
@@ -113,8 +115,10 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
   };
 
   const connectToRoom = (code: string, hostStatus: boolean) => {
-    if (channelRef.current) { channelRef.current.close(); }
-    const channelName = `gangstar_${code}`; const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(channelName) : null; channelRef.current = channel;
+    if (channelRef.current && supabase) { void supabase.removeChannel(channelRef.current); channelRef.current = null; }
+    const channelName = `gangstar_${code}`;
+    const channel = supabase ? supabase.channel(channelName, { config: { broadcast: { self: false } } }) : null;
+    channelRef.current = channel;
     const newCity = getRandomCityByCountry(initialCountry, code); setCityData(newCity);
     if (hostStatus) {
       const s = gameStateRef.current; const cars: any[] = []; const colors = ['#38BDF8', '#F97316', '#A855F7', '#EF4444', '#10B981', '#E2E8F0', '#FACC15'];
@@ -122,28 +126,34 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
       const civs: Civilian[] = []; const civColors = ['#94A3B8', '#CBD5E1', '#E2E8F0', '#F1F5F9', '#64748B'];
       for (let i = 0; i < 15; i++) { civs.push({ id: `civ_${i}`, x: 1200 + ((i * 170) % 1800), y: 1100 + ((i * 190) % 1800), vx: (Math.random() - 0.5) * 1.5, vy: (Math.random() - 0.5) * 1.5, speed: 1.2, facingAngle: Math.random() * Math.PI * 2, state: 'walking', color: civColors[i % civColors.length] }); } s.civilians = civs;
     }
-    if (channel) channel.onmessage = (event: MessageEvent<MultiplayerMessage>) => {
-      const msg = event.data; if (!msg || msg.senderId === myPlayerId) return; const s = gameStateRef.current;
-      if (msg.type === 'player_sync') {
-        const payload = msg.payload; const existing = s.remotePlayers.get(msg.senderId);
-        if (existing) { existing.name = payload.name; existing.targetX = payload.x; existing.targetY = payload.y; existing.facingAngle = payload.facingAngle; existing.health = payload.health ?? existing.health; existing.hitCount = payload.hitCount ?? existing.hitCount ?? 0; existing.team = payload.team; existing.gun = payload.gun; existing.avatarColor = payload.avatarColor; existing.isCover = payload.isCover; existing.inCarId = payload.inCarId; existing.jumpOffset = payload.jumpOffset || 0; existing.lastSeen = Date.now(); }
-        else { s.remotePlayers.set(msg.senderId, { id: msg.senderId, name: payload.name, x: payload.x, y: payload.y, targetX: payload.x, targetY: payload.y, facingAngle: payload.facingAngle, health: payload.health ?? 100, maxHealth: 100, team: payload.team, gun: payload.gun, avatarColor: payload.avatarColor, isCover: payload.isCover, inCarId: payload.inCarId, jumpOffset: payload.jumpOffset || 0, lastSeen: Date.now(), hitCount: payload.hitCount ?? 0 }); }
-        setActivePlayerCount(s.remotePlayers.size + 1);
-      } else if (msg.type === 'laser_fire') {
-        const p = msg.payload; s.lasers.push({ id: `laser_${Date.now()}_${Math.random()}`, x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2, color: p.color, life: 7, maxLife: 7, isPlayer: false, damage: p.damage });
-      } else if (msg.type === 'reaction') {
-        const rem = s.remotePlayers.get(msg.senderId); if (rem) { rem.lastReaction = { emoji: msg.payload.emoji, until: Date.now() + 2000 }; }
-      } else if (msg.type === 'driver_eject') { if (!s.ejectedDrivers.some((driver) => driver.id === msg.payload.id)) s.ejectedDrivers.push(msg.payload); } else if (msg.type === 'host_sync' && !isHost) {
-        const incomingCars = Array.isArray(msg.payload.cars) ? msg.payload.cars : s.cars;
-        const p = s.player;
-        if (p.inCarId) {
-          const localCar = s.cars.find((car) => car.id === p.inCarId);
-          const syncedCar = incomingCars.find((car: any) => car.id === p.inCarId);
-          if (localCar && syncedCar) { syncedCar.x = localCar.x; syncedCar.y = localCar.y; syncedCar.angle = localCar.angle; }
+    if (channel) channel
+      .on('broadcast', { event: 'game' }, ({ payload }) => {
+        const msg = payload as MultiplayerMessage; if (!msg || msg.senderId === myPlayerId) return; const s = gameStateRef.current;
+        if (msg.type === 'player_sync') {
+          const payload = msg.payload; const existing = s.remotePlayers.get(msg.senderId);
+          if (existing) { existing.name = payload.name; existing.targetX = payload.x; existing.targetY = payload.y; existing.facingAngle = payload.facingAngle; existing.health = payload.health ?? existing.health; existing.hitCount = payload.hitCount ?? existing.hitCount ?? 0; existing.team = payload.team; existing.gun = payload.gun; existing.avatarColor = payload.avatarColor; existing.isCover = payload.isCover; existing.inCarId = payload.inCarId; existing.jumpOffset = payload.jumpOffset || 0; existing.lastSeen = Date.now(); }
+          else { s.remotePlayers.set(msg.senderId, { id: msg.senderId, name: payload.name, x: payload.x, y: payload.y, targetX: payload.x, targetY: payload.y, facingAngle: payload.facingAngle, health: payload.health ?? 100, maxHealth: 100, team: payload.team, gun: payload.gun, avatarColor: payload.avatarColor, isCover: payload.isCover, inCarId: payload.inCarId, jumpOffset: payload.jumpOffset || 0, lastSeen: Date.now(), hitCount: payload.hitCount ?? 0 }); }
+          setActivePlayerCount(s.remotePlayers.size + 1);
+        } else if (msg.type === 'laser_fire') {
+          const p = msg.payload; s.lasers.push({ id: `laser_${Date.now()}_${Math.random()}`, x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2, color: p.color, life: 7, maxLife: 7, isPlayer: false, damage: p.damage });
+        } else if (msg.type === 'reaction') {
+          const rem = s.remotePlayers.get(msg.senderId); if (rem) rem.lastReaction = { emoji: msg.payload.emoji, until: Date.now() + 2000 };
+        } else if (msg.type === 'driver_eject') {
+          if (!s.ejectedDrivers.some((driver) => driver.id === msg.payload.id)) s.ejectedDrivers.push(msg.payload);
+        } else if (msg.type === 'host_sync' && !isHost) {
+          const incomingCars = Array.isArray(msg.payload.cars) ? msg.payload.cars : s.cars;
+          const p = s.player;
+          if (p.inCarId) {
+            const localCar = s.cars.find((car) => car.id === p.inCarId);
+            const syncedCar = incomingCars.find((car: any) => car.id === p.inCarId);
+            if (localCar && syncedCar) { syncedCar.x = localCar.x; syncedCar.y = localCar.y; syncedCar.angle = localCar.angle; }
+          }
+          s.cars = incomingCars; s.civilians = msg.payload.civilians || s.civilians; s.gangsters = msg.payload.gangsters || s.gangsters; s.ejectedDrivers = msg.payload.ejectedDrivers || s.ejectedDrivers; s.missiles = msg.payload.missiles || s.missiles;
         }
-        s.cars = incomingCars; s.civilians = msg.payload.civilians || s.civilians; s.gangsters = msg.payload.gangsters || s.gangsters; s.ejectedDrivers = msg.payload.ejectedDrivers || s.ejectedDrivers; s.missiles = msg.payload.missiles || s.missiles;
-      }
-    };
+      })
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') onToast('Multiplayer server connection interrupted. Reconnecting...');
+      });
     const player = gameStateRef.current.player;
     player.health = 100; player.hitCount = 0; player.x = newCity.spawnPoints[0].x; player.y = newCity.spawnPoints[0].y; player.inCarId = null; player.isCover = false;
     setHudHealth(100); setHudInCar(false); setHudInCover(false); setIsPlayerDown(false);
@@ -158,7 +168,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
       body: JSON.stringify({ action: 'leave', initData, roomCode })
     }).catch((error) => console.warn('Unable to leave Street Gang Star room cleanly:', error));
     serverRoomReadyRef.current = false;
-    if (channelRef.current) { channelRef.current.close(); channelRef.current = null; }
+    if (channelRef.current && supabase) { void supabase.removeChannel(channelRef.current); channelRef.current = null; }
   };
 
   const handleWatchAdContinue = async () => {
@@ -207,7 +217,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
 
   const handleSendReaction = (emoji: string) => {
     playClickSound(); const s = gameStateRef.current; s.myReaction = { emoji, until: Date.now() + 2000 };
-    if (channelRef.current) { channelRef.current.postMessage({ type: 'reaction', senderId: myPlayerId, payload: { emoji } }); }
+    if (channelRef.current) { void channelRef.current.send({ type: 'broadcast', event: 'game', payload: { type: 'reaction', senderId: myPlayerId, payload: { emoji } } }); }
   };
   const handleReload = useCallback(() => {
     const s = gameStateRef.current; if (s.player.isReloading) return; const wDef = WEAPONS[s.player.gun]; if (s.player.ammo >= wDef.maxAmmo) return;
@@ -259,7 +269,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
     }
     if (nearestTank && !nearestTank.driverId) { nearestTank.isPlayerOwned = true; nearestTank.ownerId = nearestTank.ownerId || myPlayerId; nearestTank.driverId = myPlayerId; p.inCarId = nearestTank.id; p.x = nearestTank.x; p.y = nearestTank.y; setHudInCar(true); playSfx('siren'); onToast('TANK ENTERED. You are now the driver.'); return; }
     let nearestCar: any = null; let minDist = 70; for (const c of s.cars) { const dist = Math.hypot(c.x - p.x, c.y - p.y); if (dist < minDist) { minDist = dist; nearestCar = c; } }
-    if (nearestCar) { if (nearestCar.hasDriver && nearestCar.driverType === 'civilian') { const ejected = { id: `ejected_${nearestCar.id}_${Date.now()}_${myPlayerId}`, x: nearestCar.x - 24, y: nearestCar.y + 18, facingAngle: Math.atan2(p.y - nearestCar.y, p.x - nearestCar.x), state: 'falling' as const, stateAt: Date.now() }; s.ejectedDrivers.push(ejected); channelRef.current?.postMessage({ type: 'driver_eject', senderId: myPlayerId, payload: ejected }); nearestCar.hasDriver = false; nearestCar.driverType = 'player'; nearestCar.isOccupied = true; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('siren'); onToast(t('car_hijacked')); } else if (!nearestCar.isOccupied) { nearestCar.isOccupied = true; nearestCar.hasDriver = true; nearestCar.driverType = 'player'; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('click'); onToast(t('car_enter')); } }
+    if (nearestCar) { if (nearestCar.hasDriver && nearestCar.driverType === 'civilian') { const ejected = { id: `ejected_${nearestCar.id}_${Date.now()}_${myPlayerId}`, x: nearestCar.x - 24, y: nearestCar.y + 18, facingAngle: Math.atan2(p.y - nearestCar.y, p.x - nearestCar.x), state: 'falling' as const, stateAt: Date.now() }; s.ejectedDrivers.push(ejected); void channelRef.current?.send({ type: 'broadcast', event: 'game', payload: { type: 'driver_eject', senderId: myPlayerId, payload: ejected } }); nearestCar.hasDriver = false; nearestCar.driverType = 'player'; nearestCar.isOccupied = true; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('siren'); onToast(t('car_hijacked')); } else if (!nearestCar.isOccupied) { nearestCar.isOccupied = true; nearestCar.hasDriver = true; nearestCar.driverType = 'player'; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('click'); onToast(t('car_enter')); } }
   }, [cancelTankHijack, myPlayerId, onToast, playSfx, roomCode, t]);
   const handleToggleCover = useCallback(() => {
     const s = gameStateRef.current; const p = s.player; let nearObstacle = false;
@@ -373,7 +383,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
       const beam = { x1: startX, y1: startY, x2: endX, y2: endY, color: wDef.laserColor, damage: wDef.damage };
       beams.push(beam);
       s.lasers.push({ id: `laser_${now}_${Math.random()}`, ...beam, life: 7, maxLife: 7, isPlayer: true });
-      if (channelRef.current) { channelRef.current.postMessage({ type: 'laser_fire', senderId: myPlayerId, payload: { ...beam, team: myTeam } }); }
+      if (channelRef.current) { void channelRef.current.send({ type: 'broadcast', event: 'game', payload: { type: 'laser_fire', senderId: myPlayerId, payload: { ...beam, team: myTeam } } }); }
     });
     p.recentShots.push({ id: now, beams });
     if (p.recentShots.length > 8) p.recentShots.splice(0, p.recentShots.length - 8);
@@ -502,8 +512,8 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
       s.ejectedDrivers.forEach((driver) => { if (driver.state === 'falling' && now - driver.stateAt >= 520) { driver.state = 'standing'; driver.stateAt = now; } });
       if (now - s.lastBroadcastTime >= 100 && channelRef.current) {
         s.lastBroadcastTime = now;
-        channelRef.current.postMessage({ type: 'player_sync', senderId: myPlayerId, payload: { name: myPlayerName, x: p.x, y: p.y, facingAngle: p.facingAngle, health: p.health, hitCount: p.hitCount || 0, team: myTeam, gun: p.gun, avatarColor: '#FFD700', isCover: p.isCover, inCarId: p.inCarId, jumpOffset: p.jumpOffset } });
-        if (isHost) { channelRef.current.postMessage({ type: 'host_sync', senderId: myPlayerId, payload: { cars: s.cars, civilians: s.civilians, gangsters: s.gangsters, ejectedDrivers: s.ejectedDrivers } }); }
+        void channelRef.current.send({ type: 'broadcast', event: 'game', payload: { type: 'player_sync', senderId: myPlayerId, payload: { name: myPlayerName, x: p.x, y: p.y, facingAngle: p.facingAngle, health: p.health, hitCount: p.hitCount || 0, team: myTeam, gun: p.gun, avatarColor: '#FFD700', isCover: p.isCover, inCarId: p.inCarId, jumpOffset: p.jumpOffset } } });
+        if (isHost) { void channelRef.current.send({ type: 'broadcast', event: 'game', payload: { type: 'host_sync', senderId: myPlayerId, payload: { cars: s.cars, civilians: s.civilians, gangsters: s.gangsters, ejectedDrivers: s.ejectedDrivers } } }); }
       }
       s.remotePlayers.forEach((rem, remId) => { rem.x += (rem.targetX - rem.x) * 0.25; rem.y += (rem.targetY - rem.y) * 0.25; if (now - rem.lastSeen > 8000) { s.remotePlayers.delete(remId); setActivePlayerCount(s.remotePlayers.size + 1); } });
       if (isHost) {
