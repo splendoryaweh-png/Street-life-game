@@ -224,7 +224,7 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
       <div className="flex items-center justify-between pb-4 border-b border-slate-800">
         <div className="flex items-center gap-3">
           <button
-            onClick={onBack}
+            onClick={handleExitLobby}
             className="p-2.5 rounded-xl bg-slate-900 border border-slate-700 hover:bg-slate-800 transition-all"
           >
             <ArrowLeft className="w-5 h-5 text-white" />
@@ -423,7 +423,14 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {RACE_CARS.map((car) => {
                 const isSelected = selectedCar.id === car.id;
-                useEffect(() => {
+                const handleExitLobby = async () => {
+    if (isJoinedRoom && roomCode) {
+      try { await requestRoom({ action: 'leave', roomCode }); } catch {}
+    }
+    onBack();
+  };
+
+  useEffect(() => {
     if (!initialRoomCode || isJoinedRoom) return;
     let active = true;
     requestRoom({ action: 'join', gameType: 'race', roomCode: initialRoomCode, avatar: '🏁', carSkin: selectedCar })
