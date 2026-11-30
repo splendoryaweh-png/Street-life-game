@@ -1,5 +1,6 @@
 'use client';
 
+import { gameNameStorageKey } from '@/lib/gameIdentity';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ArrowLeft,
@@ -68,7 +69,7 @@ export function StreetDiceMultiplayer({
   const [myName, setMyName] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const saved = localStorage.getItem('streetlife_game_name_dice');
+        const saved = localStorage.getItem(gameNameStorageKey('dice'));
         if (saved) return saved;
         const tgName = window.Telegram?.WebApp?.initDataUnsafe?.user?.username;
         if (tgName) return `@${tgName}`;
@@ -562,8 +563,8 @@ export function StreetDiceMultiplayer({
             </div>
 
             <div className="mb-4 flex gap-2 rounded-xl border border-amber-400/30 bg-black/40 p-3">
-            <input value={myName} maxLength={24} onChange={(e) => { const value = e.target.value.slice(0,24); setMyName(value); try { localStorage.setItem('streetlife_game_name_dice', value); } catch {} }} className="min-w-0 flex-1 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs text-white" placeholder="Your Street Dice name" />
-            <button type="button" onClick={() => { const value = myName.trim().replace(/\s+/g, ' '); if (!value) return; setMyName(value); localStorage.setItem('streetlife_game_name_dice', value); onToast('Street Dice name saved.'); }} className="rounded-lg bg-amber-400 px-3 py-2 text-[10px] font-black text-black">SAVE</button>
+            <input value={myName} maxLength={24} onChange={(e) => { const value = e.target.value.slice(0,24); setMyName(value); try { localStorage.setItem(gameNameStorageKey('dice'), value); } catch {} }} className="min-w-0 flex-1 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs text-white" placeholder="Your Street Dice name" />
+            <button type="button" onClick={() => { const value = myName.trim().replace(/\s+/g, ' '); if (!value) return; setMyName(value); localStorage.setItem(gameNameStorageKey('dice'), value); onToast('Street Dice name saved.'); }} className="rounded-lg bg-amber-400 px-3 py-2 text-[10px] font-black text-black">SAVE</button>
           </div>
           {/* Host Game Option */}
             <div className="p-4 rounded-3xl bg-[#141414] border border-[#FFD700]/40 shadow-xl mb-4">
@@ -631,8 +632,8 @@ export function StreetDiceMultiplayer({
     return (
       <div className="w-full max-w-xl mx-auto">
         <div className="mb-2 flex gap-2 rounded-xl border border-amber-400/30 bg-black/50 p-2">
-          <input value={myName} maxLength={24} onChange={(e) => { const value = e.target.value.slice(0,24); setMyName(value); try { localStorage.setItem('streetlife_game_name_dice', value); } catch {} }} className="min-w-0 flex-1 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs text-white" placeholder="Your Street Dice name" />
-          <button type="button" onClick={() => { const value = myName.trim().replace(/\s+/g, ' '); if (!value) return; setMyName(value); localStorage.setItem('streetlife_game_name_dice', value); if (roomCode) void requestRoom({ action: 'rename', roomCode, playerName: value }).then(() => onToast('Street Dice name saved.')).catch((e) => onToast(e instanceof Error ? e.message : 'Could not save name.')); }} className="rounded-lg bg-amber-400 px-3 py-2 text-[10px] font-black text-black">SAVE</button>
+          <input value={myName} maxLength={24} onChange={(e) => { const value = e.target.value.slice(0,24); setMyName(value); try { localStorage.setItem(gameNameStorageKey('dice'), value); } catch {} }} className="min-w-0 flex-1 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs text-white" placeholder="Your Street Dice name" />
+          <button type="button" onClick={() => { const value = myName.trim().replace(/\s+/g, ' '); if (!value) return; setMyName(value); localStorage.setItem(gameNameStorageKey('dice'), value); if (roomCode) void requestRoom({ action: 'rename', roomCode, playerName: value }).then(() => onToast('Street Dice name saved.')).catch((e) => onToast(e instanceof Error ? e.message : 'Could not save name.')); }} className="rounded-lg bg-amber-400 px-3 py-2 text-[10px] font-black text-black">SAVE</button>
         </div>
         <Lobby
           gameType="dice"
