@@ -72,7 +72,7 @@ export async function POST(request: Request) {
       .select('music_object_path,music_title,music_started_at').eq('room_code', room.room_code).maybeSingle();
     if (currentError) throw currentError;
     if (!current?.music_object_path) return NextResponse.json({ ok: true, available: false, isHost }, { headers: { 'Cache-Control': 'no-store' } });
-    const { data: signed, error: signedError } = await db.storage.from(BUCKET).createSignedUrl(current.music_object_path, 300);
+    const { data: signed, error: signedError } = await db.storage.from(BUCKET).createSignedUrl(current.music_object_path, 86400);
     if (signedError) throw signedError;
     return NextResponse.json({
       ok: true, available: true, isHost, title: current.music_title,
