@@ -198,6 +198,16 @@ export async function POST(request: Request) {
         events: events || [], lastEventId: events?.length ? events[events.length - 1].id : since }, { headers: noStore });
     }
 
+    if (action === 'rename') {
+      const nextName = clean(body?.playerName, 24);
+      if (!nextName) return NextResponse.json({ error: 'Enter a valid display name.' }, { status: 400 });
+      const { error } = await db.from('streetlife_game_room_players').update({
+        player_name: nextName, last_seen_at: new Date().toISOString(),
+      }).eq('room_code', roomCode).eq('telegram_id', telegramId);
+      if (error) throw error;
+      return NextResponse.json({ ok: true, playerName: nextName }, { headers: noStore });
+    }
+
     if (action === 'ready') {
       const patch: Record<string, unknown> = { ready: Boolean(body?.ready), last_seen_at: new Date().toISOString() };
       if (body?.carSkin && typeof body.carSkin === 'object') patch.car_skin = body.carSkin;
