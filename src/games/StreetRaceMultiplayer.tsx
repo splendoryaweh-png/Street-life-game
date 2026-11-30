@@ -1,7 +1,10 @@
 'use client';
 import React, { useState, useEffect, useRef } from 'react';
 import { Flag, Trophy, Clock, ChevronsUp, ArrowLeft, Volume2, VolumeX, ShieldAlert, Zap, Gauge } from 'lucide-react';
-import { StreetRaceLobby, RaceCarSkin, RaceLobbyPlayer, RACE_CARS } from './StreetRaceLobby';
+import { StreetRaceLobby, RACE_CARS } from './StreetRaceLobby';
+import type { RaceCarSkin, RaceLobbyPlayer } from './StreetRaceLobby';
+import { supabase } from '@/lib/supabase';
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import { HIGHWAY_LENGTH, generateHighwayMarkers, generateHighwayObstacles, renderHighwayScenery, renderRoadSegments, renderObstaclesOnRoad, renderPlayerCarBehind, renderOpponentCar, HighwayObstacle, HighwayMarker } from './StreetRaceHighway';
 import { playCoinSound, playSuccessSound, playPunchSound } from '@/lib/sound';
 import { addGameCoins } from '@/lib/storage';
@@ -15,7 +18,11 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
   const [inRace, setInRace] = useState(false);
   const [roomCode, setRoomCode] = useState(initialRoomCode || '');
   const [myCarSkin, setMyCarSkin] = useState<RaceCarSkin>(RACE_CARS[0]);
-  const myRacerId = useRef('racer_' + Math.random().toString(36).substring(2, 6));
+  const myRacerId = useRef(typeof window !== 'undefined' && window.Telegram?.WebApp?.initDataUnsafe?.user?.id
+    ? String(window.Telegram.WebApp.initDataUnsafe.user.id)
+    : 'racer_' + Math.random().toString(36).substring(2, 6));
+  const realtimeChannelRef = useRef<RealtimeChannel | null>(null);
+  const lastSyncAtRef = useRef(0);
   const [raceTime, setRaceTime] = useState(0);
   const [distanceKm, setDistanceKm] = useState(0);
   const [speedKmh, setSpeedKmh] = useState(0);
@@ -76,14 +83,54 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
     }, 16);
   };
 
-  const handleStartRace = (code:string, host:boolean, car:RaceCarSkin) => {
+  const handleStartRace = (code: string, host: boolean, car: RaceCarSkin, lobbyPlayers: RaceLobbyPlayer[] = []) => {
+    if (!supabase) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
+    if (realtimeChannelRef.current) { void supabase.removeChannel(realtimeChannelRef.current); realtimeChannelRef.current = null; }
     setRoomCode(code); setMyCarSkin(car); setInRace(true);
     obstaclesRef.current = generateHighwayObstacles();
-    racersRef.current.set(myRacerId.current, { id: myRacerId.current, name: 'You', carSkin: car, y:0, laneOffset:0, speed:0, nitro:100, isNitro:false, isBraking:false, isCrashed:false, crashTimer:0, isFinished:false, rank:1, isMe:true });
-    const botNames = ['Shadow Viper','Neon Phantom','Apex Striker'];
-    for(let b=1;b<4;b++){ const botId=`bot_${b}`; const skin=RACE_CARS[b%RACE_CARS.length]; racersRef.current.set(botId,{ id:botId, name:botNames[b-1], carSkin:skin, y:b*40, laneOffset:b===1?-0.6:0.6, speed:0, nitro:100, isNitro:false, isBraking:false, isCrashed:false, crashTimer:0, isFinished:false, rank:b+1, isMe:false }); }
+    racersRef.current.clear();
+    const roster = lobbyPlayers.length ? lobbyPlayers : [{
+      id: myRacerId.current, name: 'You', avatar: '🏎️', isHost: host, ready: true, ping: 0, carSkin: car,
+    }];
+    roster.forEach((player, index) => {
+      const skin = player.carSkin || (player.id === myRacerId.current ? car : RACE_CARS[index % RACE_CARS.length]);
+      racersRef.current.set(String(player.id), {
+        id: String(player.id), name: player.name, carSkin: skin,
+        y: index === 0 ? 0 : index * 8, laneOffset: index % 2 ? -0.35 : 0.35,
+        speed: 0, nitro: 100, isNitro: false, isBraking: false,
+        isCrashed: false, crashTimer: 0, isFinished: false, rank: index + 1,
+        isMe: String(player.id) === myRacerId.current,
+      });
+    });
+    if (!racersRef.current.has(myRacerId.current)) {
+      racersRef.current.set(myRacerId.current, {
+        id: myRacerId.current, name: 'You', carSkin: car, y: 0, laneOffset: 0,
+        speed: 0, nitro: 100, isNitro: false, isBraking: false, isCrashed: false,
+        crashTimer: 0, isFinished: false, rank: 1, isMe: true,
+      });
+    }
+    const channel = supabase.channel(`streetrace_game_${code}`, { config: { broadcast: { self: false } } });
+    realtimeChannelRef.current = channel;
+    channel.on('broadcast', { event: 'racer_sync' }, ({ payload }) => {
+      if (!payload || String(payload.id) === myRacerId.current) return;
+      const incoming = payload as RacerState;
+      const existing = racersRef.current.get(String(incoming.id));
+      if (existing) Object.assign(existing, incoming, { id: String(incoming.id), isMe: false });
+      else racersRef.current.set(String(incoming.id), { ...incoming, id: String(incoming.id), isMe: false });
+    }).subscribe((status) => {
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        onToast('Race connection interrupted. Reconnecting...');
+      }
+    });
     onToast('7KM Race Started! Hold GAS!');
   };
+
+  useEffect(() => () => {
+    if (realtimeChannelRef.current && supabase) {
+      void supabase.removeChannel(realtimeChannelRef.current);
+      realtimeChannelRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     const kd = (e:KeyboardEvent)=>{ keysRef.current[e.key.toLowerCase()]=true; if(e.key===' '||e.key==='Shift') isNitroRef.current=true; };
@@ -159,9 +206,16 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
           }
         }
       }
-      // BOTS
-      racersRef.current.forEach(r=>{ if(r.isMe||r.isFinished) return; const target=130+Math.sin(r.y*0.001)*20; if(r.speed<target) r.speed+=0.6; else r.speed-=0.4; r.y+=(r.speed/3.6)*12*0.016; r.laneOffset+=Math.sin(Date.now()*0.001+r.y*0.01)*0.005; if(r.y>=HIGHWAY_LENGTH) r.isFinished=true; });
-      const sorted=Array.from(racersRef.current.values()).sort((a,b)=>b.y-a.y); sorted.forEach((r,i)=>{ r.rank=i+1; if(r.isMe) setMyRank(i+1); });
+      // Broadcast each real player's racer state to everyone in the room.
+      if (me && realtimeChannelRef.current && Date.now() - lastSyncAtRef.current >= 100) {
+        lastSyncAtRef.current = Date.now();
+        void realtimeChannelRef.current.send({
+          type: 'broadcast', event: 'racer_sync',
+          payload: { ...me, id: myRacerId.current, isMe: false },
+        });
+      }
+      const sorted=Array.from(racersRef.current.values()).sort((a,b)=>b.y-a.y);
+      sorted.forEach((r,i)=>{ r.rank=i+1; if(r.isMe) setMyRank(i+1); });
 
       // RENDER
       ctx.clearRect(0,0,canvas.width,canvas.height);
