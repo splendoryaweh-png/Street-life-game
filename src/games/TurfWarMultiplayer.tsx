@@ -162,7 +162,7 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
     });
     broadcastChannelRef.current = {
       postMessage: (payload: any) => { void channel.send({ type: 'broadcast', event: 'game', payload }); },
-      close: () => { void supabase.removeChannel(channel); if (realtimeChannelRef.current === channel) realtimeChannelRef.current = null; },
+      close: () => { if (supabase) void supabase.removeChannel(channel); if (realtimeChannelRef.current === channel) realtimeChannelRef.current = null; },
     };
     onToast(`Joined Barracks: ${code}! 15 tanks, enemy 110px shoot`);
   };
