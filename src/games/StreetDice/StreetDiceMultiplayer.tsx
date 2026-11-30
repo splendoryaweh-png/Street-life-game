@@ -124,6 +124,20 @@ export function StreetDiceMultiplayer({
   };
 
 
+  useEffect(() => {
+    if (!initialRoomCode) return;
+    let active = true;
+    requestRoom({ action: 'join', gameType: 'dice', roomCode: initialRoomCode, playerName: myName, avatar: '🎲' })
+      .then((data) => {
+        if (!active) return;
+        lastEventIdRef.current = 0;
+        setRoomCode(data.roomCode); setIsHost(Boolean(data.isHost)); setPlayers(data.players || []);
+        saveRejoin(data.roomCode, myId);
+      })
+      .catch((error) => { if (active) onToast(error instanceof Error ? error.message : 'Could not rejoin room.'); });
+    return () => { active = false; };
+  }, [initialRoomCode]);
+
   // Create and join rooms through the authenticated server API.
   const handleHostCreate = async () => {
     try {
