@@ -8,6 +8,8 @@ import { showAdsgramRewardedAd } from '@/lib/adsgram';
 import confetti from 'canvas-confetti';
 import { useLanguage } from '@/src/contexts/LanguageContext';
 import { TurfWarMusicDock } from './TurfWarMusicDock';
+import { supabase } from '@/lib/supabase';
+import type { RealtimeChannel } from '@supabase/supabase-js';
 
 export interface TurfWarMultiplayerProps { onBack: () => void; onBackHome?: () => void; onToast: (msg: string) => void; currentCoins: number; initialRoomCode?: string; }
 interface PlayerState { id: string; name: string; role: TurfRole; x: number; y: number; vx: number; vy: number; angle: number; hp: number; maxHp: number; armor: number; maxArmor: number; kills: number; score: number; color: string; isMe: boolean; isAlive: boolean; isFiring: boolean; ammo: number; maxAmmo: number; isReloading: boolean; reloadProgress: number; hitCount: number; inTankId: string | null; insideBuildingId: string | null; }
@@ -39,9 +41,12 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
   const reviveInProgressRef = useRef(false);
   const [isHourVictory, setIsHourVictory] = useState(false);
   const [nearTankPrompt, setNearTankPrompt] = useState<string | null>(null);
-  const myPlayerId = useRef<string>('p_' + Math.random().toString(36).substring(2, 8));
+  const myPlayerId = useRef<string>(typeof window !== 'undefined' && window.Telegram?.WebApp?.initDataUnsafe?.user?.id
+    ? String(window.Telegram.WebApp.initDataUnsafe.user.id)
+    : 'p_' + Math.random().toString(36).substring(2, 8));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
+  const broadcastChannelRef = useRef<{ postMessage: (data: any) => void; close: () => void } | null>(null);
+  const realtimeChannelRef = useRef<RealtimeChannel | null>(null);
   const playersRef = useRef<Map<string, PlayerState>>(new Map());
   const enemiesRef = useRef<Enemy[]>([]);
   const tanksRef = useRef<Tank[]>([]);
@@ -137,9 +142,11 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
       }
     });
     if (host) { spawnUnlimitedWave(1); }
-    const channelName = `turfwar_${code}`; const channel = new BroadcastChannel(channelName); broadcastChannelRef.current = channel;
-    channel.onmessage = (event) => {
-      const data = event.data; if (!data) return;
+    if (!supabase) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
+    const channel = supabase.channel(`turfwar_${code}`, { config: { broadcast: { self: false } } });
+    realtimeChannelRef.current = channel;
+    channel.on('broadcast', { event: 'game' }, ({ payload }) => {
+      const data = payload; if (!data) return;
       if (data.type === 'PLAYER_SYNC') {
         const p = playersRef.current.get(data.id);
         if (p && !p.isMe) { p.x = data.x; p.y = data.y; p.angle = data.angle; p.hp = data.hp; p.armor = data.armor; p.kills = data.kills; p.isFiring = data.isFiring; p.isAlive = data.isAlive; (p as any).inTankId = data.inTankId; }
@@ -148,6 +155,12 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
       else if (data.type === 'ENEMY_SYNC' && !host) { enemiesRef.current = data.enemies; setCurrentWave(data.wave); setWaveEnemiesRemaining(data.enemies.length); }
       else if (data.type === 'WAVE_ADVANCE') { setCurrentWave(data.wave); if (host) { spawnUnlimitedWave(data.wave); } }
       else if (data.type === 'MATCH_TICK' && !host) { setMatchTimeRemaining(data.remaining); }
+    }).subscribe((status) => {
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') onToast('Turf War connection interrupted. Reconnecting...');
+    });
+    broadcastChannelRef.current = {
+      postMessage: (payload: any) => { void channel.send({ type: 'broadcast', event: 'game', payload }); },
+      close: () => { void supabase.removeChannel(channel); if (realtimeChannelRef.current === channel) realtimeChannelRef.current = null; },
     };
     onToast(`Joined Barracks: ${code}! 15 tanks, enemy 110px shoot`);
   };
