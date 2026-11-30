@@ -130,8 +130,9 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
   }, []);
 
   const handleStartMatch = (code: string, host: boolean, role: TurfRole, players: TurfLobbyPlayer[]) => {
+    if (!supabase) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
     if (broadcastChannelRef.current) { broadcastChannelRef.current.close(); broadcastChannelRef.current = null; }
-    setRoomCode(code); setIsHost(host); setMyRole(role); setLobbyPlayers(players); setInGame(true);
+    setRoomCode(code); setIsHost(host); setMyRole(role); setLobbyPlayers(players); setInGame(false);
     initMyPlayer(role); initTanks();
     players.forEach((p) => {
       if (p.id !== myPlayerId.current) {
@@ -143,7 +144,6 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
       }
     });
     if (host) { spawnUnlimitedWave(1); }
-    if (!supabase) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
     const channel = supabase.channel(`turfwar_${code}`, { config: { broadcast: { self: false } } });
     realtimeChannelRef.current = channel;
     channel.on('broadcast', { event: 'game' }, ({ payload }) => {
@@ -157,6 +157,7 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
       else if (data.type === 'WAVE_ADVANCE') { setCurrentWave(data.wave); if (host) { spawnUnlimitedWave(data.wave); } }
       else if (data.type === 'MATCH_TICK' && !host) { setMatchTimeRemaining(data.remaining); }
     }).subscribe((status) => {
+      if (status === 'SUBSCRIBED') setInGame(true);
       if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') onToast('Turf War connection interrupted. Reconnecting...');
     });
     broadcastChannelRef.current = {
