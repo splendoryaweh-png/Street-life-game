@@ -4,6 +4,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Music2, Play, Pause, Square, Volume2, VolumeX, Upload, Headphones, X } from 'lucide-react';
 
 type Props = { roomCode: string; isHost: boolean; apiEndpoint?: string; game?: 'turfwar' | 'gangstar' };
+const AUDIO_EXTENSIONS = ['mp3','m4a','aac','wav','ogg','oga','opus','webm'];
+function isSupportedAudioFile(file: File) {
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+  return file.type.startsWith('audio/') || AUDIO_EXTENSIONS.includes(extension);
+}
 
 function syncAudioToHostPosition(audio: HTMLAudioElement, startedAt: string) {
   const seek = () => {
@@ -103,7 +108,8 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
   };
 
   const chooseMine = async (file?: File) => {
-    if (!file || !file.type.startsWith('audio/')) return;
+    if (!file) return;
+    if (!isSupportedAudioFile(file)) { setError('Choose an MP3, M4A, AAC, WAV, OGG or WebM audio file.'); return; }
     stopLocal();
     const url = URL.createObjectURL(file);
     objectUrlRef.current = url;
@@ -117,7 +123,7 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
 
   const shareHostTrack = async (file?: File) => {
     if (!file) return;
-    if (!file.type.startsWith('audio/')) { setError('Choose an audio file.'); return; }
+    if (!isSupportedAudioFile(file)) { setError('Choose an MP3, M4A, AAC, WAV, OGG or WebM audio file.'); return; }
     setBusy(true); setError('');
     try {
       const form = new FormData();
@@ -196,7 +202,7 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
         </div>
         <label className="mb-2 block rounded-xl border border-white/10 bg-white/5 p-3">
           <span className="flex items-center gap-2 text-xs font-bold"><Upload className="h-4 w-4" /> My Music <span className="ml-auto text-[10px] text-slate-400">Only you hear this</span></span>
-          <input className="mt-2 block w-full text-[10px] text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-fuchsia-500 file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-white" type="file" accept="audio/*" onChange={e => void chooseMine(e.target.files?.[0])} />
+          <input className="mt-2 block w-full text-[10px] text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-fuchsia-500 file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-white" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.webm" onChange={e => { const file = e.target.files?.[0]; if (file) void chooseMine(file); e.currentTarget.value = ''; }} />
         </label>
         <div className="rounded-xl border border-white/10 bg-white/5 p-3">
           <div className="mb-2 flex items-center gap-2 text-xs font-bold"><Headphones className="h-4 w-4 text-amber-300" /> Host Music
@@ -208,7 +214,7 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
           </div> : <p className="text-[10px] text-slate-500">Host music appears here only while the host is sharing a track.</p>}
           {isHost && <label className="mt-3 block">
             <span className="mb-1 block text-[10px] font-bold text-amber-200">Share a song with this room (max 12 MB)</span>
-            <input type="file" accept="audio/*" disabled={busy} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-amber-400 file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-black" onChange={e => void shareHostTrack(e.target.files?.[0])} />
+            <input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.webm" disabled={busy} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-amber-400 file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-black" onChange={e => { const file = e.target.files?.[0]; if (file) void shareHostTrack(file); e.currentTarget.value = ''; }} />
           </label>}
         </div>
         <div className="mt-3 flex items-center gap-2">
