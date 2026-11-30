@@ -111,7 +111,7 @@ export async function POST(request: Request) {
         const { data: players, error: playersError } = await db.from('streetlife_game_room_players')
           .select('*').eq('room_code', code).order('created_at', { ascending: true });
         if (playersError) throw playersError;
-        return NextResponse.json({ ok: true, roomCode: code, isHost: false, status: room.status,
+        return NextResponse.json({ ok: true, roomCode: code, isHost: room.host_telegram_id === telegramId, status: room.status,
           players: (players || []).map(publicPlayer) }, { headers: noStore });
       }
       return NextResponse.json({ error: action === 'random_join' ? 'No open room is available right now.' : 'Room not found, full, or already started.' }, { status: 404 });
