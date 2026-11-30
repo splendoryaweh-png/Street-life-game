@@ -218,6 +218,27 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
     } catch (error) { onToast(error instanceof Error ? error.message : 'Could not start race.'); }
   };
 
+  const handleExitLobby = async () => {
+    if (isJoinedRoom && roomCode) {
+      try { await requestRoom({ action: 'leave', roomCode }); } catch {}
+    }
+    onBack();
+  };
+
+  useEffect(() => {
+    if (!initialRoomCode || isJoinedRoom) return;
+    let active = true;
+    requestRoom({ action: 'join', gameType: 'race', roomCode: initialRoomCode, avatar: '🏁', carSkin: selectedCar })
+      .then((data) => {
+        if (!active) return;
+        startedRef.current = false;
+        setRoomCode(data.roomCode); setIsHost(Boolean(data.isHost)); setIsJoinedRoom(true);
+        setIsReady(false); setPlayers(data.players || []);
+      })
+      .catch((error) => { if (active) onToast(error instanceof Error ? error.message : 'Could not join race room.'); });
+    return () => { active = false; };
+  }, [initialRoomCode]);
+
   return (
     <div className="min-h-screen bg-slate-950 text-white font-sans flex flex-col p-4 md:p-6 select-none">
       {/* HEADER */}
@@ -423,26 +444,7 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {RACE_CARS.map((car) => {
                 const isSelected = selectedCar.id === car.id;
-                const handleExitLobby = async () => {
-    if (isJoinedRoom && roomCode) {
-      try { await requestRoom({ action: 'leave', roomCode }); } catch {}
-    }
-    onBack();
-  };
 
-  useEffect(() => {
-    if (!initialRoomCode || isJoinedRoom) return;
-    let active = true;
-    requestRoom({ action: 'join', gameType: 'race', roomCode: initialRoomCode, avatar: '🏁', carSkin: selectedCar })
-      .then((data) => {
-        if (!active) return;
-        startedRef.current = false;
-        setRoomCode(data.roomCode); setIsHost(Boolean(data.isHost)); setIsJoinedRoom(true);
-        setIsReady(false); setPlayers(data.players || []);
-      })
-      .catch((error) => { if (active) onToast(error instanceof Error ? error.message : 'Could not join race room.'); });
-    return () => { active = false; };
-  }, [initialRoomCode]);
 
   return (
                   <div
