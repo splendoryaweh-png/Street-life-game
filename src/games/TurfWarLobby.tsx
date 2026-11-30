@@ -319,6 +319,7 @@ export function TurfWarLobby({
                   className="bg-transparent border-b border-white/20 text-xs font-black uppercase text-white focus:outline-none focus:border-[#FFD700] px-1 py-0.5"
                   placeholder={t("turf_name_placeholder", "Your Hustler Name")}
                 />
+                <button type="button" onClick={() => { const clean = myName.trim().replace(/\s+/g, " "); if (!clean) return; setMyName(clean); localStorage.setItem(gameNameStorageKey("turfwar"), clean); onToast("Turf War name saved."); }} className="rounded-lg bg-amber-400 px-2 py-1.5 text-[9px] font-black text-black">SAVE</button>
               </div>
               <span className="text-[10px] text-gray-400 font-mono uppercase">{t('turf_lobby_hero', 'LOBBY HERO')}</span>
             </div>
