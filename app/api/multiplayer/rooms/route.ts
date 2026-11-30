@@ -84,7 +84,7 @@ export async function POST(request: Request) {
       for (const candidate of candidates) {
         const code = candidate.room_code;
         const { data: room, error: roomError } = await db.from('streetlife_game_rooms')
-          .select('room_code,game_type,status,expires_at,max_players').eq('room_code', code).maybeSingle();
+          .select('room_code,game_type,host_telegram_id,status,expires_at,max_players').eq('room_code', code).maybeSingle();
         if (roomError) throw roomError;
         if (!room || room.game_type !== targetGame || !['waiting','playing'].includes(room.status) ||
             new Date(room.expires_at).getTime() <= Date.now()) continue;
