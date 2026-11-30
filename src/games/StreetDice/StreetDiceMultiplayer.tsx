@@ -28,6 +28,7 @@ import {
 } from '@/lib/sound';
 import { addGameCoins } from '@/lib/storage';
 import confetti from 'canvas-confetti';
+import { TurfWarMusicDock } from '@/src/games/TurfWarMusicDock';
 
 interface StreetDiceMultiplayerProps {
   onBack: () => void;
@@ -657,7 +658,8 @@ export function StreetDiceMultiplayer({
   const myColorCfg = PLAYER_COLORS[myPlayerColorIndex >= 0 ? myPlayerColorIndex : 0];
 
   return (
-    <div className="w-full max-w-md mx-auto flex flex-col h-full min-h-[92vh] bg-[#0A0A0A] text-white p-3 select-none justify-between animate-in fade-in">
+    <div className="relative w-full max-w-md mx-auto flex flex-col h-full min-h-[92vh] bg-[#0A0A0A] text-white p-3 select-none justify-between animate-in fade-in">
+      {roomCode && <TurfWarMusicDock roomCode={roomCode} isHost={isHost} apiEndpoint="/api/multiplayer/rooms" game="multiplayer" />}
       {/* MATCH HUD HEADER */}
       <div className="p-3 rounded-2xl bg-[#141414] border border-white/10 flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
