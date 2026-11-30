@@ -17,7 +17,8 @@ import {
   Users,
 } from 'lucide-react';
 import { Lobby } from '../../multiplayer/Lobby';
-import { PlayerInRoom } from '../../multiplayer/multiplayerManager';
+import type { PlayerInRoom } from '../../multiplayer/multiplayerManager';
+import { saveRejoin, clearRejoin } from '../../multiplayer/multiplayerManager';
 import {
   playCoinSound,
   playSuccessSound,
