@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Flag,
   Users,
@@ -107,128 +107,79 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
   const [isReady, setIsReady] = useState(false);
 
   // My player
-  const [myId] = useState<string>(() => 'racer_' + Math.random().toString(36).substring(2, 8));
+  const [myId] = useState<string>(() => {
+    try { return String(window.Telegram?.WebApp?.initDataUnsafe?.user?.id || ''); } catch { return ''; }
+  });
+  const startedRef = useRef(false);
+  const requestRoom = async (payload: Record<string, unknown>) => {
+    const initData = window.Telegram?.WebApp?.initData || '';
+    if (!initData) throw new Error('Open Street Life inside Telegram to use multiplayer.');
+    const response = await fetch('/api/multiplayer/rooms', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, initData }),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || 'Multiplayer request failed.');
+    return result;
+  };
   const [players, setPlayers] = useState<RaceLobbyPlayer[]>([]);
 
-  // Setup lobby channel
+  // Server-backed room presence and cross-device lobby updates.
   useEffect(() => {
-    if (!isJoinedRoom) return;
-
-    const channelName = `streetrace_lobby_${roomCode.toUpperCase().trim()}`;
-    const channel = new BroadcastChannel(channelName);
-
-    // Broadcast my presence
-    const broadcastMyPresence = (readyStatus = isReady) => {
-      channel.postMessage({
-        type: 'PLAYER_JOINED',
-        player: {
-          id: myId,
-          name: isHost ? 'Host Driver (You)' : 'Racer (You)',
-          carSkin: selectedCar,
-          avatar: isHost ? '🏎️' : '🏁',
-          isHost,
-          ready: readyStatus,
-          ping: Math.floor(Math.random() * 20 + 15),
-        },
-      });
-    };
-
-    broadcastMyPresence();
-
-    channel.onmessage = (event) => {
-      const data = event.data;
-      if (!data) return;
-
-      if (data.type === 'PLAYER_JOINED') {
-        setPlayers((prev) => {
-          const filtered = prev.filter((p) => p.id !== data.player.id);
-          return [...filtered, data.player];
-        });
-        // Respond with own state so new joiner sees us
-        broadcastMyPresence();
-      } else if (data.type === 'READY_TOGGLE') {
-        setPlayers((prev) =>
-          prev.map((p) => (p.id === data.playerId ? { ...p, ready: data.ready } : p))
-        );
-      } else if (data.type === 'START_RACE_SIGNAL') {
-        playSuccessSound();
-        onStartRace(roomCode, false, selectedCar, data.players);
+    if (!isJoinedRoom || !roomCode) return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const data = await requestRoom({ action: 'poll', roomCode, gameType: 'race' });
+        if (!active) return;
+        setPlayers(data.players || []);
+        if (data.room?.status === 'playing' && !startedRef.current) {
+          startedRef.current = true;
+          playSuccessSound();
+          onStartRace(roomCode, false, selectedCar, data.players || []);
+        }
+      } catch (error) {
+        if (active) onToast(error instanceof Error ? error.message : 'Connection interrupted.');
       }
     };
+    poll();
+    const timer = window.setInterval(poll, 1800);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [isJoinedRoom, roomCode, selectedCar, onStartRace]);
 
-    return () => {
-      channel.close();
-    };
-  }, [isJoinedRoom, roomCode, myId, isHost, selectedCar, isReady, onStartRace]);
-
-  // Handle Create Room
-  const handleCreateRoom = () => {
-    const code = `RACE-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-    setRoomCode(code);
-    setIsHost(true);
-    setIsJoinedRoom(true);
-    setIsReady(true);
-    setPlayers([
-      {
-        id: myId,
-        name: 'Host Driver (You)',
-        carSkin: selectedCar,
-        avatar: '🏎️',
-        isHost: true,
-        ready: true,
-        ping: 18,
-      },
-    ]);
-    playClickSound();
-    onToast(`Race Room Created: ${code}`);
+  // Create a persistent room that can be found from any phone.
+  const handleCreateRoom = async () => {
+    try {
+      playClickSound();
+      const data = await requestRoom({ action: 'create', gameType: 'race', avatar: '🏎️', carSkin: selectedCar });
+      startedRef.current = false;
+      setRoomCode(data.roomCode); setIsHost(true); setIsJoinedRoom(true); setIsReady(true);
+      setPlayers(data.players || []);
+      onToast(`Race Room Created: ${data.roomCode}`);
+    } catch (error) { onToast(error instanceof Error ? error.message : 'Could not create race room.'); }
   };
 
-  // Handle Join with Code
-  const handleJoinWithCode = () => {
-    if (!joinInputCode.trim()) {
-      onToast('Enter a valid 4-character Room Code');
-      return;
-    }
-    const cleanCode = joinInputCode.toUpperCase().trim();
-    setRoomCode(cleanCode);
-    setIsHost(false);
-    setIsJoinedRoom(true);
-    setIsReady(false);
-    setPlayers([
-      {
-        id: myId,
-        name: 'Challenger (You)',
-        carSkin: selectedCar,
-        avatar: '🏁',
-        isHost: false,
-        ready: false,
-        ping: 24,
-      },
-    ]);
-    playClickSound();
-    onToast(`Joined Race Room ${cleanCode}!`);
+  // Join an existing room using its server-verified code.
+  const handleJoinWithCode = async () => {
+    if (!joinInputCode.trim()) { onToast('Enter a valid room code'); return; }
+    try {
+      const data = await requestRoom({ action: 'join', gameType: 'race', roomCode: joinInputCode.trim(), avatar: '🏁', carSkin: selectedCar });
+      startedRef.current = false;
+      setRoomCode(data.roomCode); setIsHost(false); setIsJoinedRoom(true); setIsReady(false);
+      setPlayers(data.players || []);
+      playClickSound(); onToast(`Joined Race Room ${data.roomCode}!`);
+    } catch (error) { onToast(error instanceof Error ? error.message : 'Could not join race room.'); }
   };
 
-  // Handle Quick Match (Random Join)
-  const handleQuickMatch = () => {
-    const randomCode = 'RACE-OPEN';
-    setRoomCode(randomCode);
-    setIsHost(false);
-    setIsJoinedRoom(true);
-    setIsReady(true);
-    setPlayers([
-      {
-        id: myId,
-        name: 'Speed Demon (You)',
-        carSkin: selectedCar,
-        avatar: '⚡',
-        isHost: false,
-        ready: true,
-        ping: 20,
-      },
-    ]);
-    playClickSound();
-    onToast('Matched into Highway Lobby!');
+  // Random match joins a real open server room, not a local-only placeholder.
+  const handleQuickMatch = async () => {
+    try {
+      const data = await requestRoom({ action: 'random_join', gameType: 'race', avatar: '⚡', carSkin: selectedCar });
+      startedRef.current = false;
+      setRoomCode(data.roomCode); setIsHost(false); setIsJoinedRoom(true); setIsReady(false);
+      setPlayers(data.players || []);
+      playClickSound(); onToast('Joined an open Highway Lobby!');
+    } catch (error) { onToast(error instanceof Error ? error.message : 'No open race room is available.'); }
   };
 
   // Copy Room Code
@@ -240,34 +191,25 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
     onToast('Room Code Copied to Clipboard!');
   };
 
-  // Toggle Ready
-  const handleToggleReady = () => {
+  // Ready status is saved on the server for every device in the room.
+  const handleToggleReady = async () => {
+    if (!roomCode) return;
     const next = !isReady;
-    setIsReady(next);
-    playClickSound();
-
-    const channelName = `streetrace_lobby_${roomCode.toUpperCase().trim()}`;
-    const channel = new BroadcastChannel(channelName);
-    channel.postMessage({
-      type: 'READY_TOGGLE',
-      playerId: myId,
-      ready: next,
-    });
-    channel.close();
+    try {
+      await requestRoom({ action: 'ready', roomCode, ready: next, carSkin: selectedCar });
+      setIsReady(next); playClickSound();
+    } catch (error) { onToast(error instanceof Error ? error.message : 'Could not update ready status.'); }
   };
 
-  // Host starts match
-  const handleLaunchRace = () => {
-    playSuccessSound();
-    const channelName = `streetrace_lobby_${roomCode.toUpperCase().trim()}`;
-    const channel = new BroadcastChannel(channelName);
-    channel.postMessage({
-      type: 'START_RACE_SIGNAL',
-      players,
-    });
-    channel.close();
-
-    onStartRace(roomCode, isHost, selectedCar, players);
+  // Only the server-confirmed host can start the shared race.
+  const handleLaunchRace = async () => {
+    try {
+      if (!isHost) return;
+      const data = await requestRoom({ action: 'start', roomCode, gameType: 'race' });
+      startedRef.current = true;
+      playSuccessSound();
+      onStartRace(roomCode, true, selectedCar, data.players || players);
+    } catch (error) { onToast(error instanceof Error ? error.message : 'Could not start race.'); }
   };
 
   return (
@@ -380,7 +322,7 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
                   <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
                     <Users className="w-4 h-4 text-cyan-400" /> RACERS IN ROOM ({players.length}/4)
                   </span>
-                  <span className="text-xs text-emerald-400 font-mono">BROADCAST SYNC ACTIVE</span>
+                  <span className="text-xs text-emerald-400 font-mono">SERVER ROOM SYNC ACTIVE</span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
