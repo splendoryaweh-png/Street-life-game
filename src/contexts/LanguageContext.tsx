@@ -223,18 +223,16 @@ const LanguageContext = createContext<LanguageContextType>({
 });
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguageState] = useState<LanguageCode>('en');
+  const [language, setLanguageState] = useState<LanguageCode>(() => {
+    try {
+      return detectLanguage();
+    } catch {
+      return 'en';
+    }
+  });
 
   useEffect(() => {
     let active = true;
-
-    // Never hold the entire app behind language detection. Render immediately
-    // in English, then apply the device/Telegram locale when it is available.
-    try {
-      setLanguageState(detectLanguage());
-    } catch {
-      setLanguageState('en');
-    }
 
     // Country lookup is optional and must never block the app from rendering.
     void detectLanguageFromLocation()
