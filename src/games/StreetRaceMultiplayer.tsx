@@ -9,6 +9,7 @@ import { HIGHWAY_LENGTH, generateHighwayMarkers, generateHighwayObstacles, rende
 import { playCoinSound, playSuccessSound, playPunchSound } from '@/lib/sound';
 import { addGameCoins } from '@/lib/storage';
 import confetti from 'canvas-confetti';
+import { TurfWarMusicDock } from '@/src/games/TurfWarMusicDock';
 
 interface RacerState { id: string; name: string; carSkin: RaceCarSkin; y: number; laneOffset: number; speed: number; nitro: number; isNitro: boolean; isBraking: boolean; isCrashed: boolean; crashTimer: number; isFinished: boolean; rank: number; isMe: boolean; }
 interface OvertakeAlert { id: string; text: string; }
@@ -246,6 +247,7 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
   
   return (
     <div className="relative w-full h-screen bg-black overflow-hidden text-white select-none">
+      {roomCode && <TurfWarMusicDock roomCode={roomCode} isHost={isHost} apiEndpoint="/api/multiplayer/rooms" game="multiplayer" />}
       <canvas ref={canvasRef} width={typeof window!== 'undefined'?window.innerWidth:1200} height={typeof window!== 'undefined'?window.innerHeight:800} className="w-full h-full block" />
       
       {/* TOP HUD - BACK NOW */}
