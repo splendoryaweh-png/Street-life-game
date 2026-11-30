@@ -156,11 +156,15 @@ export async function POST(request: Request) {
         const bytes = Buffer.from(await file.arrayBuffer());
         const { error: uploadError } = await db.storage.from('streetlife-room-music').upload(path, bytes, { contentType: file.type, upsert: false });
         if (uploadError) throw uploadError;
-        if (music.path) await db.storage.from('streetlife-room-music').remove([String(music.path)]);
         const nextMusic = { path, title: file.name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Host Music', startedAt: new Date().toISOString() };
         const nextState = { ...((room.room_state && typeof room.room_state === 'object' && !Array.isArray(room.room_state)) ? room.room_state : {}), _streetlife_music: nextMusic };
         const { error: updateError } = await db.from('streetlife_game_rooms').update({ room_state: nextState, updated_at: new Date().toISOString() }).eq('room_code', roomCode);
-        if (updateError) throw updateError;
+        if (updateError) {
+          await db.storage.from('streetlife-room-music').remove([path]);
+          throw updateError;
+        }
+        // Keep the previous track until the room points to the new upload successfully.
+        if (music.path) await db.storage.from('streetlife-room-music').remove([String(music.path)]);
         return NextResponse.json({ ok: true, available: true, title: nextMusic.title, startedAt: nextMusic.startedAt }, { headers: noStore });
       }
       if (action === 'music_stop') {
