@@ -315,7 +315,7 @@ export function StreetDiceMultiplayer({
     }
 
     // Broadcast token move to all peers
-    sendUpdate(roomCode!, myId, {
+    sendRoomEvent(roomCode!, {
       action: 'token_moved',
       playerId: myId,
       tokens: updatedTokens,
@@ -349,7 +349,7 @@ export function StreetDiceMultiplayer({
         onToast(`${winningPlayer.name} won the Street Ludo match!`);
       }
 
-      sendUpdate(roomCode!, myId, {
+      sendRoomEvent(roomCode!, {
         action: 'declare_winner',
         winner: winningPlayer,
       });
@@ -372,7 +372,7 @@ export function StreetDiceMultiplayer({
       const rolled = Math.floor(Math.random() * 6) + 1;
       setDiceValue(rolled);
 
-      sendUpdate(roomCode!, myId, {
+      sendRoomEvent(roomCode!, {
         action: 'dice_rolled',
         diceValue: rolled,
         playerId: currentPlayer.id,
@@ -402,7 +402,7 @@ export function StreetDiceMultiplayer({
 
           setTokens(updatedTokens);
 
-          sendUpdate(roomCode!, myId, {
+          sendRoomEvent(roomCode!, {
             action: 'token_moved',
             playerId: currentPlayer.id,
             tokens: updatedTokens,
