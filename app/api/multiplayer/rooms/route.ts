@@ -149,9 +149,10 @@ export async function POST(request: Request) {
     }
 
     if (action === 'ready') {
-      const { error } = await db.from('streetlife_game_room_players').update({
-        ready: Boolean(body?.ready), last_seen_at: new Date().toISOString(),
-      }).eq('room_code', roomCode).eq('telegram_id', telegramId);
+      const patch: Record<string, unknown> = { ready: Boolean(body?.ready), last_seen_at: new Date().toISOString() };
+      if (body?.carSkin && typeof body.carSkin === 'object') patch.car_skin = body.carSkin;
+      const { error } = await db.from('streetlife_game_room_players').update(patch)
+        .eq('room_code', roomCode).eq('telegram_id', telegramId);
       if (error) throw error;
       return NextResponse.json({ ok: true }, { headers: noStore });
     }
