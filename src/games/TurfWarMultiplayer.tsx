@@ -130,6 +130,7 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
   }, []);
 
   const handleStartMatch = (code: string, host: boolean, role: TurfRole, players: TurfLobbyPlayer[]) => {
+    if (broadcastChannelRef.current) { broadcastChannelRef.current.close(); broadcastChannelRef.current = null; }
     setRoomCode(code); setIsHost(host); setMyRole(role); setLobbyPlayers(players); setInGame(true);
     initMyPlayer(role); initTanks();
     players.forEach((p) => {
@@ -226,6 +227,11 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
       setIsReviving(false);
     }
   };
+
+  useEffect(() => () => {
+    if (broadcastChannelRef.current) { broadcastChannelRef.current.close(); broadcastChannelRef.current = null; }
+    if (realtimeChannelRef.current && supabase) { void supabase.removeChannel(realtimeChannelRef.current); realtimeChannelRef.current = null; }
+  }, []);
 
   const handleBackHomeAfterDeath = () => {
     if (broadcastChannelRef.current) {
