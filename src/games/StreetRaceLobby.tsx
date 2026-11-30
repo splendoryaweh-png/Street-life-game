@@ -117,7 +117,7 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
     if (!initData) throw new Error('Open Street Life inside Telegram to use multiplayer.');
     const response = await fetch('/api/multiplayer/rooms', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...payload, playerName: myName, initData }),
+      body: JSON.stringify({ ...payload, playerName: payload.playerName || myName, initData }),
     });
     const result = await response.json();
     if (!response.ok || !result.ok) throw new Error(result.error || 'Multiplayer request failed.');
