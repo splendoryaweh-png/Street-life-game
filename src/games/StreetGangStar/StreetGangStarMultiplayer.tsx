@@ -362,6 +362,27 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
     return () => { cancelled = true; };
   }, [showShopModal]);
 
+  useEffect(() => {
+    const initData = getTelegramInitData();
+    if (!initData) return;
+    let cancelled = false;
+    fetch('/api/streetgangstar/rooms', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'get_inventory', initData }),
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok || !result?.ok) throw new Error(result?.error || 'Inventory unavailable.');
+      if (cancelled) return;
+      const s = gameStateRef.current;
+      for (const weaponKey of result.ownedWeapons || []) {
+        if (weaponKey in s.unlockedGuns) s.unlockedGuns[weaponKey as WeaponType] = true;
+      }
+    }).catch(() => {
+      // Keep multiplayer playable if inventory lookup is temporarily unavailable.
+    });
+    return () => { cancelled = true; };
+  }, []);
+
   const fireGuidedMissile = useCallback(() => {
     const s = gameStateRef.current; const p = s.player;
     const tank = s.gangsters.find((g) => g.id === p.inCarId && g.vehicleType === 'tank' && g.isMissileTank);
