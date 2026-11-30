@@ -157,6 +157,26 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true }, { headers: noStore });
     }
 
+    if (action === 'bot_add') {
+      if (!member.is_host || room.host_telegram_id !== telegramId) {
+        return NextResponse.json({ error: 'Only the host can add an AI player.' }, { status: 403 });
+      }
+      const { count, error: countError } = await db.from('streetlife_game_room_players')
+        .select('telegram_id', { count: 'exact', head: true }).eq('room_code', roomCode);
+      if (countError) throw countError;
+      if ((count || 0) >= room.max_players) return NextResponse.json({ error: 'This room is full.' }, { status: 409 });
+      const bot = body?.bot && typeof body.bot === 'object' ? body.bot : {};
+      const botId = clean(bot.id, 80);
+      if (!/^bot_[a-zA-Z0-9_-]+$/.test(botId)) return NextResponse.json({ error: 'Invalid AI player.' }, { status: 400 });
+      const { error } = await db.from('streetlife_game_room_players').insert({
+        room_code: roomCode, telegram_id: botId, player_name: clean(bot.name, 32, 'Street AI Bot'),
+        avatar: '🤖', ready: true, is_host: false, is_bot: true,
+        player_state: {},
+      });
+      if (error?.code !== '23505' && error) throw error;
+      return NextResponse.json({ ok: true }, { headers: noStore });
+    }
+
     if (action === 'start') {
       if (!member.is_host || room.host_telegram_id !== telegramId) {
         return NextResponse.json({ error: 'Only the host can start this match.' }, { status: 403 });
@@ -193,7 +213,7 @@ export async function POST(request: Request) {
     if (action === 'leave') {
       if (member.is_host) {
         const { data: next } = await db.from('streetlife_game_room_players')
-          .select('telegram_id').eq('room_code', roomCode).neq('telegram_id', telegramId)
+          .select('telegram_id').eq('room_code', roomCode).neq('telegram_id', telegramId).eq('is_bot', false)
           .order('created_at', { ascending: true }).limit(1).maybeSingle();
         if (next) {
           await db.from('streetlife_game_room_players').update({ is_host: true, ready: true })
