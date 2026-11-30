@@ -218,6 +218,40 @@ export function StreetGangStar({ onBack, onToast, language = 'en', initialCountr
     });
     return () => { cancelled = true; };
   }, [showShopModal]);
+
+  useEffect(() => {
+    const initData = getTelegramInitData();
+    if (!initData) return;
+    let cancelled = false;
+    fetch('/api/streetgangstar/rooms', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'get_inventory', initData }),
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok || !result?.ok) throw new Error(result?.error || 'Inventory unavailable.');
+      if (cancelled) return;
+      const s = gameStateRef.current;
+      for (const weaponKey of result.ownedWeapons || []) {
+        if (weaponKey in s.unlockedGuns) s.unlockedGuns[weaponKey as WeaponType] = true;
+      }
+      if (result.ownsArmouredTank && !s.gangsters.some((g) => g.id === 'owned_armoured_tank')) {
+        const p = s.player;
+        const tank: Gangster = {
+          id: 'owned_armoured_tank', type: 'fighter_motor',
+          x: Math.min(cityData.mapWidth - 100, p.x + 100), y: p.y + 24,
+          vx: 0, vy: 0, health: 20, maxHealth: 20, speed: 1.5,
+          facingAngle: p.facingAngle, gun: 'ak_laser', lastShootTime: Date.now(),
+          vehicleType: 'tank', isPlayerOwned: true, driverId: 'single_player',
+        };
+        s.gangsters.push(tank);
+        p.inCarId = tank.id; p.x = tank.x; p.y = tank.y;
+        setHudInCar(true);
+      }
+    }).catch(() => {
+      // Keep the game playable if inventory lookup is temporarily unavailable.
+    });
+    return () => { cancelled = true; };
+  }, []);
   useEffect(() => {
     if (showIntro) return; const onKeyDown = (e: KeyboardEvent) => { const k = e.key.toLowerCase(); const s = gameStateRef.current; if (k === 'w' || e.key === 'ArrowUp') s.keys.w = true; if (k === 'a' || e.key === 'ArrowLeft') s.keys.a = true; if (k === 's' || e.key === 'ArrowDown') s.keys.s = true; if (k === 'd' || e.key === 'ArrowRight') s.keys.d = true; if (e.key === 'Shift') s.keys.shift = true; if (e.code === 'Space') handleJump(); if (k === 'r') handleReload(); if (k === 'e') handleToggleCar(); if (k === 'q') handleToggleCover(); if (k === 'b') { setShowShopModal((prev) => !prev); playSfx('click'); } if (k === 't') { setShowTeamModal((prev) => !prev); playSfx('click'); } };
     const onKeyUp = (e: KeyboardEvent) => { const k = e.key.toLowerCase(); const s = gameStateRef.current; if (k === 'w' || e.key === 'ArrowUp') s.keys.w = false; if (k === 'a' || e.key === 'ArrowLeft') s.keys.a = false; if (k === 's' || e.key === 'ArrowDown') s.keys.s = false; if (k === 'd' || e.key === 'ArrowRight') s.keys.d = false; if (e.key === 'Shift') s.keys.shift = false; };
