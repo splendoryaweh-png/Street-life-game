@@ -87,7 +87,7 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
     if (!supabase) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
     if (realtimeChannelRef.current) { void supabase.removeChannel(realtimeChannelRef.current); realtimeChannelRef.current = null; }
     setRoomCode(code); setMyCarSkin(car); setInRace(false);
-    obstaclesRef.current = generateHighwayObstacles();
+    obstaclesRef.current = generateHighwayObstacles(code);
     racersRef.current.clear();
     const roster = lobbyPlayers.length ? lobbyPlayers : [{
       id: myRacerId.current, name: 'You', avatar: '🏎️', isHost: host, ready: true, ping: 0, carSkin: car,
