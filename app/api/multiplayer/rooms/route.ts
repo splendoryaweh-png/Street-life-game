@@ -253,9 +253,16 @@ export async function POST(request: Request) {
     }
 
     if (action === 'state') {
-      const state = body?.state && typeof body.state === 'object' ? body.state : {};
+      const incoming = body?.state && typeof body.state === 'object' && !Array.isArray(body.state)
+        ? { ...body.state } : {};
+      // Room gameplay updates must never erase or let clients forge the host-music channel.
+      delete incoming._streetlife_music;
+      const current = room.room_state && typeof room.room_state === 'object' && !Array.isArray(room.room_state)
+        ? room.room_state as Record<string, any> : {};
+      const nextState = { ...incoming };
+      if (current._streetlife_music) nextState._streetlife_music = current._streetlife_music;
       const { error } = await db.from('streetlife_game_rooms').update({
-        room_state: state, updated_at: new Date().toISOString(),
+        room_state: nextState, updated_at: new Date().toISOString(),
         expires_at: new Date(Date.now() + 90 * 60 * 1000).toISOString(),
       }).eq('room_code', roomCode);
       if (error) throw error;
