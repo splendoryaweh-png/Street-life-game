@@ -30,7 +30,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
     const telegramId = typeof window !== 'undefined' ? window.Telegram?.WebApp?.initDataUnsafe?.user?.id : undefined;
     return telegramId ? String(telegramId) : `player_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   });
-  const [myPlayerName] = useState<string>(() => { if (typeof window !== 'undefined') { const saved = localStorage.getItem('streetlife_username'); if (saved) return saved; } return `Hustler_${Math.floor(100 + Math.random() * 900)}`; });
+  const [myPlayerName] = useState<string>(() => { if (typeof window !== 'undefined') { const saved = localStorage.getItem('streetlife_game_name_gangstar'); if (saved) return saved; } return `Hustler_${Math.floor(100 + Math.random() * 900)}`; });
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
   const [myTeam, setMyTeam] = useState<'blue' | 'red'>('blue');
   const [showTeamModal, setShowTeamModal] = useState<boolean>(false);
