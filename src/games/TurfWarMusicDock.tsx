@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Music2, Play, Pause, Square, Volume2, VolumeX, Upload, Headphones, X } from 'lucide-react';
 
-type Props = { roomCode: string; isHost: boolean; apiEndpoint?: string; game?: 'turfwar' | 'gangstar' };
+type Props = { roomCode: string; isHost: boolean; apiEndpoint?: string; game?: 'turfwar' | 'gangstar' | 'multiplayer' };
 const AUDIO_EXTENSIONS = ['mp3','m4a','aac','wav','ogg','oga','opus','webm'];
 function isSupportedAudioFile(file: File) {
   const extension = file.name.split('.').pop()?.toLowerCase() || '';
@@ -42,7 +42,7 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
   const api = useCallback(async (action: string) => {
     const response = await fetch(apiEndpoint, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-      cache: 'no-store', body: JSON.stringify({ action: game === 'gangstar' ? (action === 'state' ? 'music_state' : action === 'stop' ? 'music_stop' : action) : action, initData: initData(), roomCode }),
+      cache: 'no-store', body: JSON.stringify({ action: (game === 'gangstar' || game === 'multiplayer') ? (action === 'state' ? 'music_state' : action === 'stop' ? 'music_stop' : action) : action, initData: initData(), roomCode }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.ok) throw new Error(data.error || 'Room music is unavailable.');
