@@ -21,7 +21,11 @@ const publicPlayer = (p: any) => ({
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const contentType = request.headers.get('content-type') || '';
+    const isMultipart = contentType.includes('multipart/form-data');
+    const form = isMultipart ? await request.formData() : null;
+    const body: any = isMultipart ? Object.fromEntries(form!.entries()) : await request.json();
+    const audio = isMultipart ? form!.get('audio') : null;
     const user = verifyTelegramInitData(String(body?.initData || ''));
     const telegramId = String(user.id);
     const db = createSupabaseServiceClient();
@@ -30,7 +34,7 @@ export async function POST(request: Request) {
     if (accountError) throw accountError;
     if (!account) return NextResponse.json({ error: 'Register your Street Life account before multiplayer.' }, { status: 403 });
 
-    const action = clean(body?.action, 24);
+    const action = isMultipart ? 'music_upload' : clean(body?.action, 24);
     const game = body?.gameType === 'race' ? 'race' : body?.gameType === 'dice' ? 'dice' : null;
     const playerName = clean(body?.playerName, 32,
       user.username ? `@${user.username}` : account.username || account.first_name || 'Street Player');
@@ -135,6 +139,46 @@ export async function POST(request: Request) {
       .select('is_host').eq('room_code', roomCode).eq('telegram_id', telegramId).maybeSingle();
     if (memberError) throw memberError;
     if (!member) return NextResponse.json({ error: 'You are not a member of this room.' }, { status: 403 });
+
+    if (['music_state', 'music_stop', 'music_upload'].includes(action)) {
+      const music = (room.room_state && typeof room.room_state === 'object' && !Array.isArray(room.room_state))
+        ? ((room.room_state as Record<string, any>)._streetlife_music || {}) : {};
+      if (action === 'music_upload') {
+        if (!member.is_host || room.host_telegram_id !== telegramId) {
+          return NextResponse.json({ error: 'Only the host can share room music.' }, { status: 403 });
+        }
+        const file = audio as File | null;
+        const allowed = ['audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/wav', 'audio/ogg', 'audio/webm', 'audio/x-m4a'];
+        if (!file || !file.type.startsWith('audio/') || !allowed.includes(file.type) || file.size <= 0 || file.size > 12 * 1024 * 1024) {
+          return NextResponse.json({ error: 'Choose an MP3, M4A, WAV or OGG file smaller than 12 MB.' }, { status: 400 });
+        }
+        const path = `multiplayer/${roomCode}/${telegramId}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+        const bytes = Buffer.from(await file.arrayBuffer());
+        const { error: uploadError } = await db.storage.from('streetlife-room-music').upload(path, bytes, { contentType: file.type, upsert: false });
+        if (uploadError) throw uploadError;
+        if (music.path) await db.storage.from('streetlife-room-music').remove([String(music.path)]);
+        const nextMusic = { path, title: file.name.replace(/\\.[^.]+$/, '').slice(0, 80) || 'Host Music', startedAt: new Date().toISOString() };
+        const nextState = { ...((room.room_state && typeof room.room_state === 'object' && !Array.isArray(room.room_state)) ? room.room_state : {}), _streetlife_music: nextMusic };
+        const { error: updateError } = await db.from('streetlife_game_rooms').update({ room_state: nextState, updated_at: new Date().toISOString() }).eq('room_code', roomCode);
+        if (updateError) throw updateError;
+        return NextResponse.json({ ok: true, available: true, title: nextMusic.title, startedAt: nextMusic.startedAt }, { headers: noStore });
+      }
+      if (action === 'music_stop') {
+        if (!member.is_host || room.host_telegram_id !== telegramId) {
+          return NextResponse.json({ error: 'Only the host can stop shared room music.' }, { status: 403 });
+        }
+        if (music.path) await db.storage.from('streetlife-room-music').remove([String(music.path)]);
+        const nextState = { ...((room.room_state && typeof room.room_state === 'object' && !Array.isArray(room.room_state)) ? room.room_state : {}) };
+        delete nextState._streetlife_music;
+        const { error: updateError } = await db.from('streetlife_game_rooms').update({ room_state: nextState, updated_at: new Date().toISOString() }).eq('room_code', roomCode);
+        if (updateError) throw updateError;
+        return NextResponse.json({ ok: true, available: false }, { headers: noStore });
+      }
+      if (!music.path) return NextResponse.json({ ok: true, available: false, isHost: Boolean(member.is_host) }, { headers: noStore });
+      const { data: signed, error: signedError } = await db.storage.from('streetlife-room-music').createSignedUrl(String(music.path), 86400);
+      if (signedError || !signed?.signedUrl) throw signedError || new Error('Could not create a room music link.');
+      return NextResponse.json({ ok: true, available: true, isHost: Boolean(member.is_host), title: music.title || 'Host Music', startedAt: music.startedAt || '', url: signed.signedUrl }, { headers: noStore });
+    }
 
     if (action === 'poll') {
       await db.from('streetlife_game_room_players').update({ last_seen_at: new Date().toISOString() })
