@@ -48,7 +48,13 @@ export function generateHighwayMarkers(): HighwayMarker[] {
 }
 
 // Procedural generation of obstacles over 7km
-export function generateHighwayObstacles(): HighwayObstacle[] {
+export function generateHighwayObstacles(seed?: string): HighwayObstacle[] {
+  let seedState = seed ? Array.from(seed).reduce((value, char) => (value * 31 + char.charCodeAt(0)) >>> 0, 2166136261) : 0;
+  const random = () => {
+    if (!seed) return Math.random();
+    seedState = (seedState * 1664525 + 1013904223) >>> 0;
+    return seedState / 4294967296;
+  };
   const obstacles: HighwayObstacle[] = [];
   const obstacleTypes: Array<HighwayObstacle['type']> = [
     'broken_car',
@@ -63,12 +69,12 @@ export function generateHighwayObstacles(): HighwayObstacle[] {
 
   while (currentY < HIGHWAY_LENGTH - 600) {
     // Gap varies between 320 and 650 units
-    currentY += 320 + Math.floor(Math.sin(currentY * 0.003) * 120 + Math.random() * 200);
+    currentY += 320 + Math.floor(Math.sin(currentY * 0.003) * 120 + random() * 200);
 
-    const type = obstacleTypes[Math.floor(Math.random() * obstacleTypes.length)];
+    const type = obstacleTypes[Math.floor(random() * obstacleTypes.length)];
     // Lane offset: -0.75 (lane 1), -0.25 (lane 2), 0.25 (lane 3), 0.75 (lane 4)
     const laneChoices = [-0.75, -0.25, 0.25, 0.75];
-    const laneOffset = laneChoices[Math.floor(Math.random() * laneChoices.length)];
+    const laneOffset = laneChoices[Math.floor(random() * laneChoices.length)];
 
     let color = '#EF4444';
     if (type === 'oil_slick') color = '#020617';
