@@ -493,7 +493,7 @@ export function StreetDiceMultiplayer({
             setTokens(update.tokens || {}); setHasRolled(false);
           } else if (action === 'next_turn') {
             setTurnIndex(update.turnIndex); setHasRolled(false); setIsRolling(false); setTimer(30);
-            const p = (data.players || players)[update.turnIndex];
+            const p = data.players?.[update.turnIndex];
             if (p) setEventMessage(`${p.name}'s turn!`);
           } else if (action === 'player_left') {
             setPlayers((prev) => prev.map((p) => p.id === update.playerId ? { ...p, isBot: true, name: `${p.name} (Bot)` } : p));
@@ -510,7 +510,7 @@ export function StreetDiceMultiplayer({
     poll();
     const timer = window.setInterval(poll, 1200);
     return () => { active = false; window.clearInterval(timer); };
-  }, [roomCode, myId, phase, players, onToast]);
+  }, [roomCode, myId, phase, onToast]);
 
   // Leave room cleanly
   const handleLeaveRoom = () => {
