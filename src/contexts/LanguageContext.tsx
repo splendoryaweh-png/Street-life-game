@@ -224,29 +224,35 @@ const LanguageContext = createContext<LanguageContextType>({
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<LanguageCode>('en');
-  const [languageReady, setLanguageReady] = useState(false);
 
   useEffect(() => {
     let active = true;
-    // Apply a fast locale/time-zone fallback first, then refine it using the
-    // player's country if they grant the browser location permission.
-    void Promise.resolve().then(async () => {
-      const detected = detectLanguage();
-      if (!active) return;
-      setLanguageState(detected);
-      setLanguageReady(true);
 
-      const locatedLanguage = await detectLanguageFromLocation();
-      if (!active || !locatedLanguage) return;
+    // Never hold the entire app behind language detection. Render immediately
+    // in English, then apply the device/Telegram locale when it is available.
+    try {
+      setLanguageState(detectLanguage());
+    } catch {
+      setLanguageState('en');
+    }
 
-      // A manual choice always wins, including a choice made while location
-      // detection is still running.
-      const manualKey = getPlayerLanguageStorageKey();
-      try {
-        if (localStorage.getItem(manualKey)) return;
-      } catch {}
-      setLanguageState(locatedLanguage);
-    });
+    // Country lookup is optional and must never block the app from rendering.
+    void detectLanguageFromLocation()
+      .then((locatedLanguage) => {
+        if (!active || !locatedLanguage) return;
+
+        // A manual choice always wins, including a choice made while location
+        // detection is still running.
+        const manualKey = getPlayerLanguageStorageKey();
+        try {
+          if (localStorage.getItem(manualKey)) return;
+        } catch {}
+        setLanguageState(locatedLanguage);
+      })
+      .catch(() => {
+        // Keep the already-rendered fallback language if location lookup fails.
+      });
+
     return () => { active = false; };
   }, []);
 
@@ -293,10 +299,6 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     },
     [language]
   );
-
-  if (!languageReady) {
-    return <div className="min-h-screen w-full bg-[#0A0A0A]" aria-busy="true" />;
-  }
 
   return (
     <LanguageContext.Provider
