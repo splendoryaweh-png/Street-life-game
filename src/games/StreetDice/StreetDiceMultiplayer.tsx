@@ -17,20 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Lobby } from '../../multiplayer/Lobby';
-import {
-  GameType,
-  PlayerInRoom,
-  createRoom,
-  joinRoom,
-  leaveRoom,
-  getRoom,
-  updateRoom,
-  sendUpdate,
-  onUpdate,
-  tryRejoin,
-  saveRejoin,
-  clearRejoin,
-} from '../../multiplayer/multiplayerManager';
+import { PlayerInRoom } from '../../multiplayer/multiplayerManager';
 import {
   playCoinSound,
   playSuccessSound,
@@ -67,11 +54,10 @@ export function StreetDiceMultiplayer({
 }: StreetDiceMultiplayerProps) {
   const [myId] = useState<string>(() => {
     if (typeof window !== 'undefined') {
+      const telegramId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
+      if (telegramId) return String(telegramId);
       let saved = localStorage.getItem('street_multiplayer_player_id');
-      if (!saved) {
-        saved = `p_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-        localStorage.setItem('street_multiplayer_player_id', saved);
-      }
+      if (!saved) { saved = `p_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`; localStorage.setItem('street_multiplayer_player_id', saved); }
       return saved;
     }
     return `p_${Date.now()}`;
@@ -88,15 +74,8 @@ export function StreetDiceMultiplayer({
   });
 
   // Room & Phase State with automatic rejoin initialization
-  const [initialRejoinRoom] = useState<any>(() => {
-    if (typeof window === 'undefined') return null;
-    const rejoinData = tryRejoin();
-    if (rejoinData) {
-      const room = getRoom(rejoinData.code);
-      if (room && room.gameType === 'dice') return room;
-    }
-    return null;
-  });
+  // Room recovery is validated by the server on join; never trust a stale local room cache.
+  const [initialRejoinRoom] = useState<any>(null);
 
   const [roomCode, setRoomCode] = useState<string | null>(
     initialRoomCode || initialRejoinRoom?.code || null
@@ -126,117 +105,87 @@ export function StreetDiceMultiplayer({
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const botTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Host creates room
-  const handleHostCreate = () => {
-    playClickSound();
-    const code = createRoom('dice', myId, myName, '👑');
-    const room = getRoom(code);
-    if (room) {
-      setRoomCode(code);
-      setIsHost(true);
-      setPlayers(room.players);
-      saveRejoin(code, myId);
-      onToast(`Created room ${code}! Share code with squad.`);
-    }
+  const lastEventIdRef = useRef<number>(0);
+  const requestRoom = async (payload: Record<string, unknown>) => {
+    const initData = window.Telegram?.WebApp?.initData || '';
+    if (!initData) throw new Error('Open Street Life inside Telegram to use multiplayer.');
+    const response = await fetch('/api/multiplayer/rooms', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, initData }),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || 'Multiplayer request failed.');
+    return result;
+  };
+  const sendRoomEvent = (code: string, payload: Record<string, unknown>) => {
+    void requestRoom({ action: 'event', roomCode: code, eventType: 'game_update', payload })
+      .catch((error) => console.warn('[StreetDice] event sync failed:', error));
   };
 
-  // Player joins room
-  const handlePlayerJoin = (codeToJoin?: string) => {
+
+  // Create and join rooms through the authenticated server API.
+  const handleHostCreate = async () => {
+    try {
+      playClickSound();
+      const data = await requestRoom({ action: 'create', gameType: 'dice', playerName: myName, avatar: '👑' });
+      lastEventIdRef.current = 0;
+      setRoomCode(data.roomCode); setIsHost(true); setPlayers(data.players || []);
+      saveRejoin(data.roomCode, myId);
+      onToast(`Created room ${data.roomCode}! Share code with squad.`);
+    } catch (error) { onToast(error instanceof Error ? error.message : 'Could not create room.'); }
+  };
+
+  const handlePlayerJoin = async (codeToJoin?: string) => {
     const targetCode = (codeToJoin || inputJoinCode).toUpperCase().trim();
-    if (!targetCode) {
-      onToast('Enter a valid room code!');
-      return;
-    }
-
-    playClickSound();
-    const playerObj: PlayerInRoom = {
-      id: myId,
-      name: myName,
-      avatar: '🎲',
-      ready: false,
-      isBot: false,
-      latency: Math.floor(25 + Math.random() * 30),
-      team: 'blue',
-    };
-
-    const success = joinRoom(targetCode, playerObj);
-    if (success) {
-      setRoomCode(targetCode);
-      setIsHost(false);
-      const room = getRoom(targetCode);
-      if (room) {
-        setPlayers(room.players);
-      }
-      saveRejoin(targetCode, myId);
-      onToast(`Joined room ${targetCode}!`);
-    } else {
-      onToast('Could not join room (not found or full)!');
-    }
+    if (!targetCode) { onToast('Enter a valid room code!'); return; }
+    try {
+      playClickSound();
+      const data = await requestRoom({ action: 'join', gameType: 'dice', roomCode: targetCode, playerName: myName, avatar: '🎲' });
+      lastEventIdRef.current = 0;
+      setRoomCode(data.roomCode); setIsHost(false); setPlayers(data.players || []);
+      saveRejoin(data.roomCode, myId);
+      onToast(`Joined room ${data.roomCode}!`);
+    } catch (error) { onToast(error instanceof Error ? error.message : 'Could not join room (not found or full)!'); }
   };
 
-  // Toggle Ready in Lobby
-  const handleToggleReady = () => {
+  const handleToggleReady = async () => {
     if (!roomCode) return;
-    playClickSound();
-    updateRoom(roomCode, (prev) => ({
-      ...prev,
-      players: prev.players.map((p) => (p.id === myId ? { ...p, ready: !p.ready } : p)),
-    }));
-    sendUpdate(roomCode, myId, { action: 'toggle_ready', playerId: myId });
+    const next = !Boolean(players.find((p) => p.id === myId)?.ready);
+    try {
+      await requestRoom({ action: 'ready', roomCode, ready: next });
+      setPlayers((prev) => prev.map((p) => p.id === myId ? { ...p, ready: next } : p));
+      playClickSound();
+    } catch (error) { onToast(error instanceof Error ? error.message : 'Could not update ready status.'); }
   };
 
-  // Fill lobby with bots if user wants to play immediately
-  const handleAddBot = () => {
+  const handleAddBot = async () => {
     if (!roomCode || !isHost || players.length >= 4) return;
-    playClickSound();
     const botIndex = players.length;
     const botNames = ['Area Boy Chidi', 'Marina Boss Gambo', 'Surulere Swift'];
     const botPlayer: PlayerInRoom = {
       id: `bot_${Date.now()}_${botIndex}`,
       name: botNames[botIndex - 1] || `Street Bot ${botIndex}`,
-      avatar: '🤖',
-      ready: true,
-      isBot: true,
-      latency: 18,
-      color: PLAYER_COLORS[botIndex]?.color || '#EF4444',
-      team: 'blue',
+      avatar: '🤖', ready: true, isBot: true, latency: 18,
+      color: PLAYER_COLORS[botIndex]?.color || '#EF4444', team: 'blue',
     };
-
-    updateRoom(roomCode, (prev) => ({
-      ...prev,
-      players: [...prev.players, botPlayer],
-    }));
-    sendUpdate(roomCode, myId, { action: 'add_bot', bot: botPlayer });
-    onToast(`Added AI Hustler ${botPlayer.name}!`);
+    try {
+      await requestRoom({ action: 'bot_add', roomCode, bot: botPlayer });
+      setPlayers((prev) => [...prev, botPlayer]);
+      onToast(`Added AI Hustler ${botPlayer.name}!`);
+    } catch (error) { onToast(error instanceof Error ? error.message : 'Could not add AI player.'); }
   };
 
-  // Host starts the match
-  const handleHostStart = () => {
+  const handleHostStart = async () => {
     if (!roomCode || !isHost) return;
     playSuccessSound();
-
-    // Initialize 4 tokens per player at base 0
     const initialTokens: Record<string, number[]> = {};
-    players.forEach((p) => {
-      initialTokens[p.id] = [0, 0, 0, 0];
-    });
-
-    updateRoom(roomCode, (prev) => ({
-      ...prev,
-      status: 'playing',
-    }));
-
-    sendUpdate(roomCode, myId, {
-      action: 'start_game',
-      initialTokens,
-      turnIndex: 0,
-    });
-
-    setTokens(initialTokens);
-    setTurnIndex(0);
-    setPhase('playing');
-    setEventMessage(`${players[0]?.name}'s turn to roll!`);
+    players.forEach((p) => { initialTokens[p.id] = [0, 0, 0, 0]; });
+    try {
+      await requestRoom({ action: 'start', roomCode, gameType: 'dice' });
+      sendRoomEvent(roomCode, { action: 'start_game', initialTokens, turnIndex: 0 });
+      setTokens(initialTokens); setTurnIndex(0); setPhase('playing');
+      setEventMessage(`${players[0]?.name}'s turn to roll!`);
+    } catch (error) { onToast(error instanceof Error ? error.message : 'Could not start match.'); }
   };
 
   // Advance turn to next player
@@ -252,7 +201,7 @@ export function StreetDiceMultiplayer({
     const activeP = players[nextIdx];
     setEventMessage(`${activeP?.name}'s turn!`);
 
-    sendUpdate(roomCode, myId, {
+    sendRoomEvent(roomCode, {
       action: 'next_turn',
       turnIndex: nextIdx,
     });
@@ -285,7 +234,7 @@ export function StreetDiceMultiplayer({
 
       setEventMessage(`You rolled a ${rolled}! ${canMove ? 'Select a token to move.' : 'No valid moves. Passing turn...'}`);
 
-      sendUpdate(roomCode!, myId, {
+      sendRoomEvent(roomCode!, {
         action: 'dice_rolled',
         diceValue: rolled,
         playerId: myId,
@@ -506,63 +455,53 @@ export function StreetDiceMultiplayer({
     };
   }, [phase, turnIndex, players, myId, nextTurn, onToast]);
 
-  // Peer-to-Peer real-time message handler
+  // Poll the persistent room event stream so different phones receive the same match state.
   useEffect(() => {
     if (!roomCode) return;
-
-    const unsubscribe = onUpdate(roomCode, (msg) => {
-      const { type, playerId, data } = msg;
-
-      if (type === 'room_state') {
+    let active = true;
+    const poll = async () => {
+      try {
+        const data = await requestRoom({ action: 'poll', roomCode, gameType: 'dice', sinceEventId: lastEventIdRef.current });
+        if (!active) return;
         setPlayers(data.players || []);
-        if (data.status === 'playing' && phase === 'lobby') {
-          setPhase('playing');
+        const events = data.events || [];
+        for (const event of events) {
+          lastEventIdRef.current = Math.max(lastEventIdRef.current, Number(event.id) || 0);
+          if (String(event.telegram_id) === myId || event.event_type !== 'game_update') continue;
+          const update = event.payload || {};
+          const action = update.action;
+          if (action === 'start_game') {
+            setTokens(update.initialTokens || {}); setTurnIndex(update.turnIndex || 0); setPhase('playing'); playSuccessSound();
+          } else if (action === 'dice_rolled') {
+            setDiceValue(update.diceValue); setIsRolling(false); setHasRolled(true);
+          } else if (action === 'token_moved') {
+            setTokens(update.tokens || {}); setHasRolled(false);
+          } else if (action === 'next_turn') {
+            setTurnIndex(update.turnIndex); setHasRolled(false); setIsRolling(false); setTimer(30);
+            const p = (data.players || players)[update.turnIndex];
+            if (p) setEventMessage(`${p.name}'s turn!`);
+          } else if (action === 'player_left') {
+            setPlayers((prev) => prev.map((p) => p.id === update.playerId ? { ...p, isBot: true, name: `${p.name} (Bot)` } : p));
+            onToast('A player disconnected - replaced by AI Bot!');
+          } else if (action === 'declare_winner') {
+            setWinner(update.winner); setPhase('game_over');
+          }
         }
-      } else if (type === 'update') {
-        const action = data?.action;
-
-        if (action === 'start_game') {
-          setTokens(data.initialTokens || {});
-          setTurnIndex(data.turnIndex || 0);
-          setPhase('playing');
-          playSuccessSound();
-        } else if (action === 'dice_rolled') {
-          setDiceValue(data.diceValue);
-          setIsRolling(false);
-          setHasRolled(true);
-        } else if (action === 'token_moved') {
-          setTokens(data.tokens);
-          setHasRolled(false);
-        } else if (action === 'next_turn') {
-          setTurnIndex(data.turnIndex);
-          setHasRolled(false);
-          setIsRolling(false);
-          setTimer(30);
-          const p = players[data.turnIndex];
-          if (p) setEventMessage(`${p.name}'s turn!`);
-        } else if (action === 'player_left') {
-          // If player left, convert to bot immediately
-          setPlayers((prev) =>
-            prev.map((p) => (p.id === data.playerId ? { ...p, isBot: true, name: `${p.name} (Bot)` } : p))
-          );
-          onToast('A player disconnected - replaced by AI Bot!');
-        } else if (action === 'declare_winner') {
-          setWinner(data.winner);
-          setPhase('game_over');
-        }
+        if (data.room?.status === 'playing' && phase === 'lobby' && events.some((e: any) => e.payload?.action === 'start_game')) setPhase('playing');
+      } catch (error) {
+        console.warn('[StreetDice] room polling failed:', error);
       }
-    });
-
-    return () => {
-      unsubscribe();
     };
-  }, [roomCode, phase, players, onToast]);
+    poll();
+    const timer = window.setInterval(poll, 1200);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [roomCode, myId, phase, players, onToast]);
 
   // Leave room cleanly
   const handleLeaveRoom = () => {
     playClickSound();
     if (roomCode) {
-      leaveRoom(roomCode, myId);
+      void requestRoom({ action: 'leave', roomCode }).catch(() => {});
       clearRejoin();
     }
     setRoomCode(null);
@@ -661,7 +600,7 @@ export function StreetDiceMultiplayer({
           </div>
 
           <div className="text-center text-[10px] text-gray-500 font-mono py-2">
-            P2P Broadcast Sync • 4 Tokens Per Gang • Knockout Enabled
+            Server Room Sync • 4 Tokens Per Gang • Knockout Enabled
           </div>
         </div>
       );
