@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 import './globals.css';
 import { LanguageProvider } from '@/src/contexts/LanguageContext';
+import { StreetLifeMusicDock } from '@/components/StreetLifeMusicDock';
 
 export const metadata: Metadata = {
   title: 'STREET LIFE',
@@ -39,7 +40,7 @@ export default function RootLayout({
         />
       </head>
       <body suppressHydrationWarning className="min-h-screen bg-[#0A0A0A] text-white antialiased selection:bg-[#FFD700] selection:text-black overflow-x-hidden overflow-y-auto [webkit-overflow-scrolling:touch]">
-        <LanguageProvider>{children}</LanguageProvider>
+        <LanguageProvider>{children}<StreetLifeMusicDock /></LanguageProvider>
       </body>
     </html>
   );
