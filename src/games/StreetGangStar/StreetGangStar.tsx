@@ -411,6 +411,7 @@ export function StreetGangStar({ onBack, onToast, language = 'en', initialCountr
         ctx.save(); ctx.translate(p.x, p.y - (p.jumpOffset || 0)); ctx.fillStyle = 'rgba(0,0,0,0.4)'; const shadowScale = Math.max(0.4, 1 - (p.jumpOffset || 0) / 45); ctx.beginPath(); ctx.ellipse(0, 12, 14 * shadowScale, 7 * shadowScale, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
         drawHuman(ctx, p.x, p.y - (p.jumpOffset || 0), p.facingAngle, avatarColor, 'player', true, p.isCover);
       }
+      ctx.save(); ctx.translate(p.x, p.y - (p.jumpOffset || 0)); ctx.fillStyle = '#FFD700'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(playerDisplayName, 0, -24); ctx.restore();
       ctx.restore();
       const mmSize = 62; const mmX = s.screenDim.w - mmSize - 12; const mmY = s.screenDim.h - mmSize - 190;
       ctx.save(); ctx.fillStyle = 'rgba(8,10,18,0.9)'; ctx.beginPath(); ctx.roundRect(mmX, mmY, mmSize, mmSize, 10); ctx.fill(); ctx.strokeStyle = 'rgba(255,215,0,0.6)'; ctx.lineWidth = 1; ctx.stroke();
