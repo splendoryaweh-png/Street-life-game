@@ -193,7 +193,7 @@ export async function POST(request: Request) {
         .select('music_object_path,music_title,music_started_at').eq('id', room.id).maybeSingle();
       if (currentError) throw currentError;
       if (!current?.music_object_path) return NextResponse.json({ ok: true, available: false, isHost: membership.is_host }, { headers: { 'Cache-Control': 'no-store' } });
-      const { data: signed, error: signedError } = await db.storage.from('streetlife-room-music').createSignedUrl(current.music_object_path, 300);
+      const { data: signed, error: signedError } = await db.storage.from('streetlife-room-music').createSignedUrl(current.music_object_path, 86400);
       if (signedError) throw signedError;
       return NextResponse.json({ ok: true, available: true, isHost: membership.is_host, title: current.music_title, startedAt: current.music_started_at, url: signed.signedUrl }, { headers: { 'Cache-Control': 'no-store' } });
     }
