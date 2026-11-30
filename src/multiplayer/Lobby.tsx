@@ -68,29 +68,67 @@ export function Lobby({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [activeReaction, setActiveReaction] = useState<{ emoji: string; playerId: string } | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const eventCursorRef = useRef<number>(0);
+  const postServerEvent = async (eventType: 'chat' | 'reaction', payload: Record<string, unknown>) => {
+    const initData = window.Telegram?.WebApp?.initData || '';
+    if (!initData) throw new Error('Open Street Life inside Telegram to use multiplayer.');
+    const response = await fetch('/api/multiplayer/rooms', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'event', roomCode, eventType, payload, initData }),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || 'Could not send room message.');
+  };
+
 
   const currentPlayer = players.find((p) => p.id === currentUserId) || players[0];
   const isReady = currentPlayer?.ready ?? false;
   const canStart = players.length >= 1; // In waves mode, host can even solo or duo vs bots; for pvp min 2
 
-  // Subscribe to real-time chat & reactions via BroadcastChannel
+  // Dice lobby chat/reactions are persisted on the server; Turf War retains its existing transport.
   useEffect(() => {
-    const unsubscribe = onUpdate(roomCode, (msg) => {
-      if (msg.type === 'chat') {
-        const chatData = msg.data as ChatMessage;
-        setMessages((prev) => [...prev.slice(-30), chatData]);
-        playClickSound();
-      } else if (msg.type === 'reaction') {
-        const { emoji, timestamp } = msg.data;
-        setActiveReaction({ emoji, playerId: msg.playerId });
-        setTimeout(() => setActiveReaction(null), 2500);
-      }
-    });
+    if (gameType !== 'dice') {
+      const unsubscribe = onUpdate(roomCode, (msg) => {
+        if (msg.type === 'chat') {
+          const chatData = msg.data as ChatMessage;
+          setMessages((prev) => [...prev.slice(-30), chatData]);
+          playClickSound();
+        } else if (msg.type === 'reaction') {
+          const { emoji } = msg.data;
+          setActiveReaction({ emoji, playerId: msg.playerId });
+          window.setTimeout(() => setActiveReaction(null), 2500);
+        }
+      });
+      return () => unsubscribe();
+    }
 
-    return () => {
-      unsubscribe();
+    let active = true;
+    const poll = async () => {
+      try {
+        const initData = window.Telegram?.WebApp?.initData || '';
+        const response = await fetch('/api/multiplayer/rooms', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'poll', roomCode, gameType: 'dice', sinceEventId: eventCursorRef.current, initData }),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok || !active) return;
+        for (const event of data.events || []) {
+          eventCursorRef.current = Math.max(eventCursorRef.current, Number(event.id) || 0);
+          if (String(event.telegram_id) === currentUserId) continue;
+          if (event.event_type === 'chat') {
+            setMessages((prev) => [...prev.slice(-30), event.payload as ChatMessage]);
+            playClickSound();
+          } else if (event.event_type === 'reaction') {
+            setActiveReaction({ emoji: event.payload?.emoji, playerId: String(event.telegram_id) });
+            window.setTimeout(() => setActiveReaction(null), 2500);
+          }
+        }
+      } catch (error) { console.warn('[StreetLife Lobby] chat polling failed:', error); }
     };
-  }, [roomCode]);
+    poll();
+    const timer = window.setInterval(poll, 1500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [roomCode, gameType, currentUserId]);
 
   // Auto-scroll chat to latest message
   useEffect(() => {
@@ -135,35 +173,36 @@ export function Lobby({
     }
   };
 
-  // Send message
+  // Send lobby chat through the persistent room event stream.
   const handleSendChat = (textToSend?: string) => {
     const text = (textToSend ?? chatInput).trim();
     if (!text) return;
-
     playClickSound();
-    sendChatMessage(roomCode, currentUserId, currentPlayer?.name || 'Street Hustler', text);
-    setMessages((prev) => [
-      ...prev.slice(-30),
-      {
-        id: `local_${Date.now()}`,
-        playerId: currentUserId,
-        playerName: currentPlayer?.name || 'You',
-        text,
-        timestamp: Date.now(),
-      },
-    ]);
-
-    if (!textToSend) {
-      setChatInput('');
+    const chatData: ChatMessage = {
+      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      playerId: currentUserId, playerName: currentPlayer?.name || 'Street Hustler',
+      text, timestamp: Date.now(),
+    };
+    if (gameType === 'dice') {
+      void postServerEvent('chat', chatData as unknown as Record<string, unknown>)
+        .catch((error) => console.warn('[StreetLife Lobby] chat send failed:', error));
+    } else {
+      sendChatMessage(roomCode, currentUserId, currentPlayer?.name || 'Street Hustler', text);
     }
+    setMessages((prev) => [...prev.slice(-30), chatData]);
+    if (!textToSend) setChatInput('');
   };
 
-  // Send floating emoji reaction
   const handleSendReaction = (emoji: string) => {
     playClickSound();
-    sendReaction(roomCode, currentUserId, emoji);
+    if (gameType === 'dice') {
+      void postServerEvent('reaction', { emoji, timestamp: Date.now() })
+        .catch((error) => console.warn('[StreetLife Lobby] reaction send failed:', error));
+    } else {
+      sendReaction(roomCode, currentUserId, emoji);
+    }
     setActiveReaction({ emoji, playerId: currentUserId });
-    setTimeout(() => setActiveReaction(null), 2500);
+    window.setTimeout(() => setActiveReaction(null), 2500);
   };
 
   const getGameBadge = () => {
@@ -218,7 +257,7 @@ export function Lobby({
             <Radio className="w-5 h-5 text-[#FFD700] animate-pulse" />
             <div>
               <div className="text-[10px] font-mono uppercase tracking-wider text-gray-400">
-                P2P Room Code
+                ROOM CODE
               </div>
               <div className="text-2xl font-black font-mono tracking-widest text-[#FFD700] drop-shadow-[0_0_8px_#FFD700]">
                 {roomCode}
@@ -258,7 +297,7 @@ export function Lobby({
             </span>
           </div>
           <span className="text-[10px] font-mono text-gray-400">
-            Real-time Broadcast Sync
+            SERVER-SYNCED LOBBY
           </span>
         </div>
 
