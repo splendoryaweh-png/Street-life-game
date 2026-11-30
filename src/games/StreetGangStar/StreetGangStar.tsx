@@ -29,6 +29,7 @@ export function StreetGangStar({ onBack, onToast, language = 'en', initialCountr
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const t = useCallback((key: GangStarTextKey) => getGangStarText(language, key), [language]);
   const [showIntro, setShowIntro] = useState<boolean>(true);
+  const [playerDisplayName] = useState<string>(() => { if (typeof window !== 'undefined') return localStorage.getItem('streetlife_game_name_gangstar') || 'Street Player'; return 'Street Player'; });
   const [showAvatarModal, setShowAvatarModal] = useState<boolean>(false);
   const [avatarColor, setAvatarColor] = useState<string>(() => { if (typeof window !== 'undefined') { return localStorage.getItem('gangstar_avatar_color') || '#FFD700'; } return '#FFD700'; });
   const [showShopModal, setShowShopModal] = useState<boolean>(false);
