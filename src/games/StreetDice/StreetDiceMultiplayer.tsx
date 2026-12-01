@@ -501,7 +501,12 @@ export function StreetDiceMultiplayer({
           const update = event.payload || {};
           const action = update.action;
           if (action === 'start_game') {
-            setTokens(update.initialTokens || {}); setTurnIndex(update.turnIndex || 0); setPhase('playing'); playSuccessSound();
+            setTokens((prev) => {
+              const next = { ...(update.initialTokens || {}) };
+              for (const player of (data.players || [])) if (!next[player.id]) next[player.id] = prev[player.id] || [0, 0, 0, 0];
+              return next;
+            });
+            setTurnIndex(update.turnIndex || 0); setPhase('playing'); playSuccessSound();
           } else if (action === 'dice_rolled') {
             setDiceValue(update.diceValue); setIsRolling(false); setHasRolled(true);
           } else if (action === 'token_moved') {
