@@ -19,7 +19,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { playCoinSound, playSirenSound, playClickSound, playPickupSound, playSuccessSound } from '@/lib/sound';
-import { addGameCoins } from '@/lib/storage';
+import { addGameCoins, spendStreetCoins } from '@/lib/storage';
 import { showAdsgramRewardedAd } from '@/lib/adsgram';
 import {
   getTodayDailyClaim,
@@ -232,13 +232,17 @@ export function StreetRace3D({ onBack, onToast, currentCoins = 0 }: StreetRace3D
     }
   }, [isWatchingNitroAd, nitroAdsWatched, onToast, playSfx]);
 
-  const handleBuyNitroBottle = useCallback(() => {
+  const handleBuyNitroBottle = useCallback(async () => {
     if (currentCoins < 50) {
       onToast('Need at least 50 SC to buy a nitro bottle!');
       playClickSound();
       return;
     }
-    addGameCoins(-50, '-50 SC - Bought Nitro Bottle', 'task_reward');
+    const spend = await spendStreetCoins(50, 'racing_nitro_bottle');
+    if (!spend.success) {
+      onToast(spend.message);
+      return;
+    }
     const res = buyRacingNitroWithCoins();
     setDailyFreeNitro(res.remaining);
     nitroRef.current = 100;
