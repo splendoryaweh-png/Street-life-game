@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ArrowLeft, Volume2, VolumeX, Dices, Trophy, Skull, Coins, ShieldAlert } from 'lucide-react';
 import { playCoinSound, playSuccessSound, playClickSound, playSirenSound, playPunchSound } from '@/lib/sound';
-import { addGameCoins } from '@/lib/storage';
+import { addGameCoins, spendStreetCoins } from '@/lib/storage';
 import { consumeDiceDailyFreeEntry, getTodayDailyClaim } from '@/lib/dailyFree';
 import confetti from 'canvas-confetti';
 import { StreetDiceMultiplayer } from '@/src/games/StreetDice/StreetDiceMultiplayer';
@@ -92,14 +92,18 @@ export function StreetDiceLudo({ onBack, onToast, currentCoins }: StreetDiceLudo
   };
 
   // Start game with bet deduction
-  const handleStartGame = () => {
+  const handleStartGame = async () => {
     if (currentCoins < selectedBet) {
       onToast(`Need at least ${selectedBet} SC to enter!`);
       playClickSound();
       return;
     }
 
-    addGameCoins(-selectedBet, `-${selectedBet} SC - Street Ludo Gang Stake`, 'task_reward');
+    const spend = await spendStreetCoins(selectedBet, 'street_ludo_entry_stake');
+    if (!spend.success) {
+      onToast(spend.message);
+      return;
+    }
     playClickSound();
     setPlayers([
       { id: 'yellow', name: 'You (Yellow)', gang: 'Lagos Hustlers', isHuman: true, colorHex: '#FACC15', pos: 0, rank: null },
