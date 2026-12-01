@@ -782,6 +782,18 @@ export function setAuthoritativeStreetCoin(amount: number): void {
   notifyListeners();
 }
 
+export function setAuthoritativeTransactions(transactions: CoinTransaction[]): void {
+  if (!Array.isArray(transactions)) return;
+  const safeTransactions = transactions.filter((entry) =>
+    entry && typeof entry.id === 'string' &&
+    Number.isSafeInteger(entry.amount) &&
+    Number.isFinite(entry.timestamp) &&
+    typeof entry.description === 'string'
+  ).slice(0, 30);
+  currentSnapshot = { ...currentSnapshot, transactions: safeTransactions };
+  notifyListeners();
+}
+
 export function saveCoins(amount: number): void {
   currentSnapshot = {
     ...currentSnapshot,
