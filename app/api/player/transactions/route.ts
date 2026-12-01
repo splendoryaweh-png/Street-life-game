@@ -39,6 +39,12 @@ export async function GET(request: Request) {
       });
     }
 
+    const ledgerDailyDates = new Set(
+      (wallet.data || [])
+        .filter((row: any) => row.item_key === 'daily_login_reward')
+        .map((row: any) => String(row.purchase_key || '').split(':').pop())
+    );
+
     const rows: LedgerRow[] = [
       ...(wallet.data || []).map((row: any) => ({
         id: String(row.id),
@@ -54,7 +60,7 @@ export async function GET(request: Request) {
         created_at: row.created_at,
         type: 'task_reward' as const,
       })),
-      ...(daily.data || []).map((row: any) => ({
+      ...(daily.data || []).filter((row: any) => !ledgerDailyDates.has(String(row.claim_date))).map((row: any) => ({
         id: String(row.id),
         amount: Number(row.reward_sc),
         description: `Daily login reward (day ${String(row.claim_date || '').slice(0, 10)})`,
