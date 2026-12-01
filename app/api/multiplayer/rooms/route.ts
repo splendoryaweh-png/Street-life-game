@@ -95,7 +95,7 @@ export async function POST(request: Request) {
         const { data: existing, error: existingError } = await db.from('streetlife_game_room_players')
           .select('telegram_id').eq('room_code', code).eq('telegram_id', telegramId).maybeSingle();
         if (existingError) throw existingError;
-        if (room.status === 'playing' && !existing) continue;
+        // Active matches accept late joiners; the client hydrates the current turn and token state.
         if (!existing) {
           const { data: currentPlayers, error: countError } = await db.from('streetlife_game_room_players')
             .select('telegram_id,is_bot,last_seen_at').eq('room_code', code);
