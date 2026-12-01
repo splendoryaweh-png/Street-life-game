@@ -121,8 +121,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
   const connectToRoom = (code: string, hostStatus: boolean) => {
     if (channelRef.current && supabase) { void supabase.removeChannel(channelRef.current); channelRef.current = null; }
     const channelName = `gangstar_${code}`;
-    const channel = supabase ? supabase.channel(channelName, { config: { broadcast: { self: false } } }) : null;
-    channelRef.current = channel;
+    let reconnectTimer: number | null = null;
     const newCity = getRandomCityByCountry(initialCountry, code); setCityData(newCity);
     if (hostStatus) {
       const s = gameStateRef.current; const cars: any[] = []; const colors = ['#38BDF8', '#F97316', '#A855F7', '#EF4444', '#10B981', '#E2E8F0', '#FACC15'];
@@ -130,34 +129,53 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
       const civs: Civilian[] = []; const civColors = ['#94A3B8', '#CBD5E1', '#E2E8F0', '#F1F5F9', '#64748B'];
       for (let i = 0; i < 15; i++) { civs.push({ id: `civ_${i}`, x: 1200 + ((i * 170) % 1800), y: 1100 + ((i * 190) % 1800), vx: (Math.random() - 0.5) * 1.5, vy: (Math.random() - 0.5) * 1.5, speed: 1.2, facingAngle: Math.random() * Math.PI * 2, state: 'walking', color: civColors[i % civColors.length] }); } s.civilians = civs;
     }
-    if (channel) channel
-      .on('broadcast', { event: 'game' }, ({ payload }) => {
-        const msg = payload as MultiplayerMessage; if (!msg || msg.senderId === myPlayerId) return; const s = gameStateRef.current;
-        if (msg.type === 'player_sync') {
-          const payload = msg.payload; const existing = s.remotePlayers.get(msg.senderId);
-          if (existing) { existing.name = payload.name; existing.targetX = payload.x; existing.targetY = payload.y; existing.facingAngle = payload.facingAngle; existing.health = payload.health ?? existing.health; existing.hitCount = payload.hitCount ?? existing.hitCount ?? 0; existing.team = payload.team; existing.gun = payload.gun; existing.avatarColor = payload.avatarColor; existing.isCover = payload.isCover; existing.inCarId = payload.inCarId; existing.jumpOffset = payload.jumpOffset || 0; existing.lastSeen = Date.now(); }
-          else { s.remotePlayers.set(msg.senderId, { id: msg.senderId, name: payload.name, x: payload.x, y: payload.y, targetX: payload.x, targetY: payload.y, facingAngle: payload.facingAngle, health: payload.health ?? 100, maxHealth: 100, team: payload.team, gun: payload.gun, avatarColor: payload.avatarColor, isCover: payload.isCover, inCarId: payload.inCarId, jumpOffset: payload.jumpOffset || 0, lastSeen: Date.now(), hitCount: payload.hitCount ?? 0 }); }
-          setActivePlayerCount(s.remotePlayers.size + 1);
-        } else if (msg.type === 'laser_fire') {
-          const p = msg.payload; s.lasers.push({ id: `laser_${Date.now()}_${Math.random()}`, x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2, color: p.color, life: 7, maxLife: 7, isPlayer: false, damage: p.damage });
-        } else if (msg.type === 'reaction') {
-          const rem = s.remotePlayers.get(msg.senderId); if (rem) rem.lastReaction = { emoji: msg.payload.emoji, until: Date.now() + 2000 };
-        } else if (msg.type === 'driver_eject') {
-          if (!s.ejectedDrivers.some((driver) => driver.id === msg.payload.id)) s.ejectedDrivers.push(msg.payload);
-        } else if (msg.type === 'host_sync' && !isHost) {
-          const incomingCars = Array.isArray(msg.payload.cars) ? msg.payload.cars : s.cars;
-          const p = s.player;
-          if (p.inCarId) {
-            const localCar = s.cars.find((car) => car.id === p.inCarId);
-            const syncedCar = incomingCars.find((car: any) => car.id === p.inCarId);
-            if (localCar && syncedCar) { syncedCar.x = localCar.x; syncedCar.y = localCar.y; syncedCar.angle = localCar.angle; }
-          }
-          s.cars = incomingCars; s.civilians = msg.payload.civilians || s.civilians; s.gangsters = msg.payload.gangsters || s.gangsters; s.ejectedDrivers = msg.payload.ejectedDrivers || s.ejectedDrivers; s.missiles = msg.payload.missiles || s.missiles;
+    const handleGameBroadcast = ({ payload }: { payload: any }) => {
+      const msg = payload as MultiplayerMessage; if (!msg || msg.senderId === myPlayerId) return; const s = gameStateRef.current;
+      if (msg.type === 'player_sync') {
+        const payload = msg.payload; const existing = s.remotePlayers.get(msg.senderId);
+        if (existing) { existing.name = payload.name; existing.targetX = payload.x; existing.targetY = payload.y; existing.facingAngle = payload.facingAngle; existing.health = payload.health ?? existing.health; existing.hitCount = payload.hitCount ?? existing.hitCount ?? 0; existing.team = payload.team; existing.gun = payload.gun; existing.avatarColor = payload.avatarColor; existing.isCover = payload.isCover; existing.inCarId = payload.inCarId; existing.jumpOffset = payload.jumpOffset || 0; existing.lastSeen = Date.now(); }
+        else { s.remotePlayers.set(msg.senderId, { id: msg.senderId, name: payload.name, x: payload.x, y: payload.y, targetX: payload.x, targetY: payload.y, facingAngle: payload.facingAngle, health: payload.health ?? 100, maxHealth: 100, team: payload.team, gun: payload.gun, avatarColor: payload.avatarColor, isCover: payload.isCover, inCarId: payload.inCarId, jumpOffset: payload.jumpOffset || 0, lastSeen: Date.now(), hitCount: payload.hitCount ?? 0 }); }
+        setActivePlayerCount(s.remotePlayers.size + 1);
+      } else if (msg.type === 'laser_fire') {
+        const p = msg.payload; s.lasers.push({ id: `laser_${Date.now()}_${Math.random()}`, x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2, color: p.color, life: 7, maxLife: 7, isPlayer: false, damage: p.damage });
+      } else if (msg.type === 'reaction') {
+        const rem = s.remotePlayers.get(msg.senderId); if (rem) rem.lastReaction = { emoji: msg.payload.emoji, until: Date.now() + 2000 };
+      } else if (msg.type === 'driver_eject') {
+        if (!s.ejectedDrivers.some((driver) => driver.id === msg.payload.id)) s.ejectedDrivers.push(msg.payload);
+      } else if (msg.type === 'host_sync' && !hostStatus) {
+        const incomingCars = Array.isArray(msg.payload.cars) ? msg.payload.cars : s.cars;
+        const p = s.player;
+        if (p.inCarId) {
+          const localCar = s.cars.find((car) => car.id === p.inCarId);
+          const syncedCar = incomingCars.find((car: any) => car.id === p.inCarId);
+          if (localCar && syncedCar) { syncedCar.x = localCar.x; syncedCar.y = localCar.y; syncedCar.angle = localCar.angle; }
         }
-      })
-      .subscribe((status) => {
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') onToast('Multiplayer server connection interrupted. Reconnecting...');
+        s.cars = incomingCars; s.civilians = msg.payload.civilians || s.civilians; s.gangsters = msg.payload.gangsters || s.gangsters; s.ejectedDrivers = msg.payload.ejectedDrivers || s.ejectedDrivers; s.missiles = msg.payload.missiles || s.missiles;
+      }
+    };
+    const attachRealtimeChannel = () => {
+      if (!supabase) return;
+      const channel = supabase.channel(channelName, { config: { broadcast: { self: false } } });
+      channelRef.current = channel;
+      channel.on('broadcast', { event: 'game' }, handleGameBroadcast).subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          onToast('Multiplayer server connection interrupted. Reconnecting...');
+          if (reconnectTimer === null) {
+            reconnectTimer = window.setTimeout(() => {
+              reconnectTimer = null;
+              if (channelRef.current !== channel) return;
+              void supabase.removeChannel(channel).finally(() => {
+                if (channelRef.current === channel) {
+                  channelRef.current = null;
+                  attachRealtimeChannel();
+                }
+              });
+            }, 1800);
+          }
+        }
       });
+    };
+    attachRealtimeChannel();
     const player = gameStateRef.current.player;
     player.health = 100; player.hitCount = 0; player.x = newCity.spawnPoints[0].x; player.y = newCity.spawnPoints[0].y; player.inCarId = null; player.isCover = false;
     setHudHealth(100); setHudInCar(false); setHudInCover(false); setIsPlayerDown(false);
