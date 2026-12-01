@@ -38,7 +38,7 @@ import {
   LockedWithdrawal,
 } from '@/src/wallet/AdminWallet';
 import { playClickSound, playSuccessSound, playCoinSound } from '@/lib/sound';
-import { addGameCoins } from '@/lib/storage';
+import { spendStreetCoins } from '@/lib/storage';
 
 export interface PlayerWalletState {
   address: string;
@@ -417,7 +417,7 @@ export function WalletComponent({
     setScInput(coins > 0 ? coins.toString() : '0');
   };
 
-  const handleConfirmSwap = () => {
+  const handleConfirmSwap = async () => {
     playClickSound();
     if (scAmountNumber <= 0) {
       toast('⚠️ Please enter an amount of SC to swap');
@@ -429,27 +429,21 @@ export function WalletComponent({
     }
 
     setIsSwapping(true);
+    const spend = await spendStreetCoins(scAmountNumber, `wallet_swap_${swapTarget.toLowerCase()}`);
+    if (!spend.success || !Number.isSafeInteger(spend.balance)) {
+      setIsSwapping(false);
+      toast(spend.message || 'Could not save this conversion.');
+      return;
+    }
     playCoinSound();
     playSuccessSound();
 
-    // 1. Deduct SC
-    const updatedCoins = coins - scAmountNumber;
+    // 1. Apply the server-confirmed Street Coin deduction.
+    const updatedCoins = spend.balance;
     setCoins(updatedCoins);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem('streetlife_coins', String(updatedCoins));
-      } catch {}
-    }
     if (onCoinsChange) {
       onCoinsChange(updatedCoins);
     }
-    addGameCoins(
-      -scAmountNumber,
-      `Swapped ${scAmountNumber.toLocaleString()} SC to ${
-        swapTarget === 'USDT' ? `${usdtValue.toFixed(4)} USDT` : `${tonAmount.toFixed(4)} TON`
-      }`,
-      'conversion'
-    );
 
     // 2. Add to USDT or TON balance
     let newUsdt = usdtBalance;
