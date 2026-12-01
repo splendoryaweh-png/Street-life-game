@@ -68,36 +68,7 @@ export const DEFAULT_WITHDRAWALS: WithdrawalRecord[] = [
   },
 ];
 
-export const DEFAULT_TRANSACTIONS: CoinTransaction[] = [
-  {
-    id: 'tx_seed_1',
-    type: 'referral',
-    description: '+10 for referral',
-    amount: 10,
-    timestamp: 1773489000000,
-  },
-  {
-    id: 'tx_seed_2',
-    type: 'boss_kill',
-    description: '+10 for boss kill',
-    amount: 10,
-    timestamp: 1773487000000,
-  },
-  {
-    id: 'tx_seed_3',
-    type: 'welcome_bonus',
-    description: '+10 for welcome bonus',
-    amount: 10,
-    timestamp: 1773484000000,
-  },
-  {
-    id: 'tx_seed_4',
-    type: 'daily_reward',
-    description: '+10 for daily claim',
-    amount: 10,
-    timestamp: 1773480000000,
-  },
-];
+export const DEFAULT_TRANSACTIONS: CoinTransaction[] = [];
 
 export const DEFAULT_INVENTORY_ITEMS: InventoryItem[] = [
   {
@@ -585,9 +556,8 @@ export function subscribeGameState(listener: () => void) {
         ? loadedData.selectedBike
         : ownedBikes[0];
       const riderMission = typeof loadedData.riderMission === 'number' ? loadedData.riderMission : 1;
-      const transactions = Array.isArray(loadedData.transactions) && loadedData.transactions.length > 0
-        ? loadedData.transactions
-        : DEFAULT_TRANSACTIONS;
+      // Transaction history is server-ledger data; never hydrate sample/local transactions.
+      const transactions: CoinTransaction[] = [];
       const withdrawals = Array.isArray(loadedData.withdrawals) && loadedData.withdrawals.length > 0
         ? loadedData.withdrawals
         : DEFAULT_WITHDRAWALS;
