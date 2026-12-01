@@ -38,7 +38,7 @@ import {
   LockedWithdrawal,
 } from '@/src/wallet/AdminWallet';
 import { playClickSound, playSuccessSound, playCoinSound } from '@/lib/sound';
-import { spendStreetCoins } from '@/lib/storage';
+import { addGameCoins, spendStreetCoins } from '@/lib/storage';
 
 export interface PlayerWalletState {
   address: string;
