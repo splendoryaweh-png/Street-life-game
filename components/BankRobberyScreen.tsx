@@ -158,7 +158,7 @@ export function BankRobberyScreen({ gameState, onToast }: BankRobberyScreenProps
     }
   };
 
-  const handleBuyTool = (toolId: RobberyToolId, price: number) => {
+  const handleBuyTool = async (toolId: RobberyToolId, price: number) => {
     const res = buyRobberyTool(toolId, price);
     if (res.success) {
       playCoinSound();
@@ -168,7 +168,7 @@ export function BankRobberyScreen({ gameState, onToast }: BankRobberyScreenProps
     onToast(res.message);
   };
 
-  const handlePayBribe = () => {
+  const handlePayBribe = async () => {
     playClickSound();
     const res = payPoliceBribe();
     if (res.success) {
