@@ -582,7 +582,7 @@ export function InventoryScreen({ gameState, onToast }: InventoryScreenProps) {
     }
   };
 
-  const handleDirectStudioUpgrade = (targetBeat: BeatDefinition) => {
+  const handleDirectStudioUpgrade = async (targetBeat: BeatDefinition) => {
     const targetLevel = targetBeat.requiredStudioLevel;
     const targetCatalogItem =
       STUDIO_LEVELS_CATALOG.find((item) => {
@@ -600,8 +600,29 @@ export function InventoryScreen({ gameState, onToast }: InventoryScreenProps) {
       return;
     }
 
-    // Deduct coins
-    addGameCoins(-cost, `-${cost} SC - Upgraded to ${targetCatalogItem.name}`, 'task_reward');
+    const initData = getTelegramInitData();
+    if (!initData) {
+      onToast('Please reopen Street Life from Telegram before purchasing.');
+      return;
+    }
+    try {
+      const response = await fetch('/api/player/spend-coins', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-telegram-init-data': initData },
+        cache: 'no-store',
+        body: JSON.stringify({ amount: cost, itemKey: `studio_upgrade_${targetCatalogItem.id}` }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok || !Number.isSafeInteger(result.balance)) {
+        if (Number.isSafeInteger(result.balance)) setAuthoritativeStreetCoin(result.balance);
+        onToast(result.error || 'Studio upgrade could not be saved. No upgrade was delivered.');
+        return;
+      }
+      setAuthoritativeStreetCoin(result.balance);
+    } catch {
+      onToast('Studio upgrade could not reach the server. No upgrade was delivered.');
+      return;
+    }
     playCoinSound();
 
     const currentOwned = { ...playerState.owned };
