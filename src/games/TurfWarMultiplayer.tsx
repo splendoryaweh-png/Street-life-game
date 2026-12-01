@@ -145,9 +145,9 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
       }
     });
     if (host) { spawnUnlimitedWave(1); }
-    const channel = supabase.channel(`turfwar_${code}`, { config: { broadcast: { self: false } } });
-    realtimeChannelRef.current = channel;
-    channel.on('broadcast', { event: 'game' }, ({ payload }) => {
+    const channelName = `turfwar_${code}`;
+    let reconnectTimer: number | null = null;
+    const handleGameBroadcast = ({ payload }: { payload: any }) => {
       const data = payload; if (!data) return;
       if (data.type === 'PLAYER_SYNC') {
         const p = playersRef.current.get(data.id);
@@ -157,13 +157,43 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
       else if (data.type === 'ENEMY_SYNC' && !host) { enemiesRef.current = data.enemies; setCurrentWave(data.wave); setWaveEnemiesRemaining(data.enemies.length); }
       else if (data.type === 'WAVE_ADVANCE') { setCurrentWave(data.wave); if (host) { spawnUnlimitedWave(data.wave); } }
       else if (data.type === 'MATCH_TICK' && !host) { setMatchTimeRemaining(data.remaining); }
-    }).subscribe((status) => {
-      if (status === 'SUBSCRIBED') setInGame(true);
-      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') onToast('Turf War connection interrupted. Reconnecting...');
-    });
+    };
+    const attachRealtimeChannel = () => {
+      const channel = supabase.channel(channelName, { config: { broadcast: { self: false } } });
+      realtimeChannelRef.current = channel;
+      channel.on('broadcast', { event: 'game' }, handleGameBroadcast).subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          if (reconnectTimer !== null) { window.clearTimeout(reconnectTimer); reconnectTimer = null; }
+          setInGame(true);
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          onToast('Turf War connection interrupted. Reconnecting...');
+          if (reconnectTimer === null) {
+            reconnectTimer = window.setTimeout(() => {
+              reconnectTimer = null;
+              if (realtimeChannelRef.current !== channel) return;
+              void supabase.removeChannel(channel).finally(() => {
+                if (realtimeChannelRef.current === channel) {
+                  realtimeChannelRef.current = null;
+                  attachRealtimeChannel();
+                }
+              });
+            }, 1800);
+          }
+        }
+      });
+    };
+    attachRealtimeChannel();
     broadcastChannelRef.current = {
-      postMessage: (payload: any) => { void channel.send({ type: 'broadcast', event: 'game', payload }); },
-      close: () => { if (supabase) void supabase.removeChannel(channel); if (realtimeChannelRef.current === channel) realtimeChannelRef.current = null; },
+      postMessage: (payload: any) => {
+        const activeChannel = realtimeChannelRef.current;
+        if (activeChannel) void activeChannel.send({ type: 'broadcast', event: 'game', payload });
+      },
+      close: () => {
+        if (reconnectTimer !== null) { window.clearTimeout(reconnectTimer); reconnectTimer = null; }
+        const activeChannel = realtimeChannelRef.current;
+        realtimeChannelRef.current = null;
+        if (activeChannel) void supabase.removeChannel(activeChannel);
+      },
     };
     onToast(`Joined Barracks: ${code}! 15 tanks, enemy 110px shoot`);
   };
