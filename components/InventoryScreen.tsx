@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { UserGameState } from '@/types/game';
-import { addGameCoins } from '@/lib/storage';
+import { addGameCoins, setAuthoritativeStreetCoin } from '@/lib/storage';
+import { getTelegramInitData } from '@/lib/telegram';
 import {
   HustlePlayerState,
   getHustlePlayerState,
@@ -295,7 +296,7 @@ export function InventoryScreen({ gameState, onToast }: InventoryScreenProps) {
   // ---------------------------------------------------------------------------
   // BUY & EQUIP ACTIONS
   // ---------------------------------------------------------------------------
-  const handleBuyItem = (item: CatalogItem, isRent = false) => {
+  const handleBuyItem = async (item: CatalogItem, isRent = false) => {
     playClickSound();
     const cost = item.price;
 
@@ -304,8 +305,37 @@ export function InventoryScreen({ gameState, onToast }: InventoryScreenProps) {
       return;
     }
 
-    // Deduct coins
-    addGameCoins(-cost, `-${cost} SC - Bought ${t(`shop_item_${item.id}_name`, item.name)}`, 'task_reward');
+    // Deduct from the authoritative server wallet before delivering the item.
+    const initData = getTelegramInitData();
+    if (!initData) {
+      onToast('Please reopen Street Life from Telegram before purchasing.');
+      return;
+    }
+    let spendResult: any;
+    try {
+      const response = await fetch('/api/player/spend-coins', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-telegram-init-data': initData,
+        },
+        cache: 'no-store',
+        body: JSON.stringify({
+          amount: cost,
+          itemKey: `shop_${item.category}_${item.id}`,
+        }),
+      });
+      spendResult = await response.json().catch(() => ({}));
+      if (!response.ok || !spendResult.ok || !Number.isSafeInteger(spendResult.balance)) {
+        if (Number.isSafeInteger(spendResult.balance)) setAuthoritativeStreetCoin(spendResult.balance);
+        onToast(spendResult.error || 'Purchase could not be saved. No item was delivered.');
+        return;
+      }
+    } catch {
+      onToast('Purchase could not reach the Street Life server. No item was delivered.');
+      return;
+    }
+    setAuthoritativeStreetCoin(spendResult.balance);
     playCoinSound();
 
     const currentOwned = { ...playerState.owned };
