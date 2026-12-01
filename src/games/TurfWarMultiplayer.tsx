@@ -72,7 +72,8 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
   const touchAimRef = useRef<{ x: number; y: number; active: boolean }>({ x: 0, y: 0, active: false });
   const isShootingRef = useRef<boolean>(false);
   const lastShootTimeRef = useRef<number>(0);
-  const lastSyncTimeRef = useRef<number>(0);
+  const lastWorldSyncTimeRef = useRef<number>(0);
+  const lastPlayerSyncTimeRef = useRef<number>(0);
   const waveSpawningRef = useRef<boolean>(false);
   const cameraRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
@@ -415,9 +416,9 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
             }
           }
         });
-        if (timestamp - lastSyncTimeRef.current > 120 && broadcastChannelRef.current) { lastSyncTimeRef.current = timestamp; broadcastChannelRef.current.postMessage({ type: 'ENEMY_SYNC', enemies: enemiesRef.current, wave: currentWave }); broadcastChannelRef.current.postMessage({ type: 'TANK_SYNC', tanks: tanksRef.current }); }
+        if (timestamp - lastWorldSyncTimeRef.current > 120 && broadcastChannelRef.current) { lastWorldSyncTimeRef.current = timestamp; broadcastChannelRef.current.postMessage({ type: 'ENEMY_SYNC', enemies: enemiesRef.current, wave: currentWave }); broadcastChannelRef.current.postMessage({ type: 'TANK_SYNC', tanks: tanksRef.current }); }
       }
-      if (me && timestamp - lastSyncTimeRef.current > 60 && broadcastChannelRef.current) { broadcastChannelRef.current.postMessage({ type: 'PLAYER_SYNC', id: me.id, name: me.name, role: me.role, x: me.x, y: me.y, angle: me.angle, hp: me.hp, armor: me.armor, kills: me.kills, isFiring: isShootingRef.current, isAlive: me.isAlive, inTankId: me.inTankId }); }
+      if (me && timestamp - lastPlayerSyncTimeRef.current > 60 && broadcastChannelRef.current) { lastPlayerSyncTimeRef.current = timestamp; broadcastChannelRef.current.postMessage({ type: 'PLAYER_SYNC', id: me.id, name: me.name, role: me.role, x: me.x, y: me.y, angle: me.angle, hp: me.hp, armor: me.armor, kills: me.kills, isFiring: isShootingRef.current, isAlive: me.isAlive, inTankId: me.inTankId }); }
 
       ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.save(); ctx.translate(-cameraRef.current.x, -cameraRef.current.y);
       ctx.fillStyle = '#0F172A'; ctx.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
