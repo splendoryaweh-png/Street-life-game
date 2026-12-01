@@ -14,6 +14,7 @@ import {
   PostedSong,
   AdminLog,
 } from '@/types/game';
+import { getTelegramInitData } from '@/lib/telegram';
 
 const SAVE_KEY_V2 = 'streetLife_save_v2';
 
@@ -776,6 +777,33 @@ export function tickGameState(): void {
 // Update Coin
 // Apply a balance returned by the server for the currently verified Telegram account.
 // This value is deliberately not written to accountStorage.
+export async function spendStreetCoins(amount: number, itemKey: string): Promise<{ success: boolean; balance?: number; message: string }> {
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000000 ||
+      !/^[A-Za-z0-9:_-]{1,120}$/.test(itemKey)) {
+    return { success: false, message: 'Invalid coin spend request.' };
+  }
+  const initData = getTelegramInitData();
+  if (!initData) return { success: false, message: 'Reopen Street Life from Telegram before spending coins.' };
+  try {
+    const response = await fetch('/api/player/spend-coins', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-telegram-init-data': initData },
+      cache: 'no-store',
+      body: JSON.stringify({ amount, itemKey }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (Number.isSafeInteger(result.balance) && result.balance >= 0) {
+      setAuthoritativeStreetCoin(result.balance);
+    }
+    if (!response.ok || !result.ok || !Number.isSafeInteger(result.balance)) {
+      return { success: false, balance: Number.isSafeInteger(result.balance) ? result.balance : undefined, message: result.error || 'Coin spending was not saved.' };
+    }
+    return { success: true, balance: result.balance, message: 'Purchase saved.' };
+  } catch {
+    return { success: false, message: 'Could not reach the Street Life server. No coins were spent.' };
+  }
+}
+
 export function setAuthoritativeStreetCoin(amount: number): void {
   if (!Number.isSafeInteger(amount) || amount < 0) return;
   currentSnapshot = { ...currentSnapshot, streetCoin: amount };
@@ -843,17 +871,19 @@ export function resetDailyTestState(): void {
 // ==================== BANK ROBBERY ACTIONS ====================
 
 // Buy a Tool from Tools Shop
-export function buyRobberyTool(toolId: RobberyToolId, price: number): { success: boolean; message: string } {
+export async function buyRobberyTool(toolId: RobberyToolId, price: number): Promise<{ success: boolean; message: string }> {
   if (currentSnapshot.streetCoin < price) {
     return { success: false, message: `Insufficient coins! Need ${price.toLocaleString()} coins.` };
   }
 
+  const spend = await spendStreetCoins(price, `armory_${toolId}`);
+  if (!spend.success) return { success: false, message: spend.message };
   const updatedTools = [...currentSnapshot.ownedTools, toolId];
   const newCount = updatedTools.filter((t) => t === toolId).length;
 
   currentSnapshot = {
     ...currentSnapshot,
-    streetCoin: currentSnapshot.streetCoin - price,
+    streetCoin: spend.balance!,
     ownedTools: updatedTools,
   };
   persistState(currentSnapshot);
@@ -998,15 +1028,17 @@ export function fastForwardActiveRobbery(): { isSuccess: boolean; reward: number
 }
 
 // Pay 300 coins bribe to reduce heat to 50%
-export function payPoliceBribe(): { success: boolean; message: string } {
+export async function payPoliceBribe(): Promise<{ success: boolean; message: string }> {
   const BRIBE_COST = 300;
   if (currentSnapshot.streetCoin < BRIBE_COST) {
     return { success: false, message: `Need ${BRIBE_COST} coins to pay off dirty cops!` };
   }
 
+  const spend = await spendStreetCoins(BRIBE_COST, 'police_bribe');
+  if (!spend.success) return { success: false, message: spend.message };
   currentSnapshot = {
     ...currentSnapshot,
-    streetCoin: currentSnapshot.streetCoin - BRIBE_COST,
+    streetCoin: spend.balance!,
     heatLevel: 50,
     lastHeatUpdate: Date.now(),
     cooldownUntil: null,
