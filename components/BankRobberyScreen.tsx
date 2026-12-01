@@ -159,7 +159,7 @@ export function BankRobberyScreen({ gameState, onToast }: BankRobberyScreenProps
   };
 
   const handleBuyTool = async (toolId: RobberyToolId, price: number) => {
-    const res = buyRobberyTool(toolId, price);
+    const res = await buyRobberyTool(toolId, price);
     if (res.success) {
       playCoinSound();
     } else {
@@ -170,7 +170,7 @@ export function BankRobberyScreen({ gameState, onToast }: BankRobberyScreenProps
 
   const handlePayBribe = async () => {
     playClickSound();
-    const res = payPoliceBribe();
+    const res = await payPoliceBribe();
     if (res.success) {
       playBribeSound();
     }
