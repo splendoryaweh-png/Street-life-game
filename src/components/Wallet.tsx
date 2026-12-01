@@ -439,7 +439,7 @@ export function WalletComponent({
     playSuccessSound();
 
     // 1. Apply the server-confirmed Street Coin deduction.
-    const updatedCoins = spend.balance;
+    const updatedCoins = Number(spend.balance);
     setCoins(updatedCoins);
     if (onCoinsChange) {
       onCoinsChange(updatedCoins);
