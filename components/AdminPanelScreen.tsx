@@ -177,7 +177,7 @@ export function AdminPanelScreen({ gameState, onToast, onBack }: AdminPanelScree
     }
     const currentTelegramId = String((gameState.telegramUser as any)?.id || '');
     const targetTelegramId = (targetUserId.trim() || currentTelegramId).trim();
-    if (!/^\\d+$/.test(targetTelegramId) || Number(targetTelegramId) <= 0) {
+    if (!/^\d+$/.test(targetTelegramId) || Number(targetTelegramId) <= 0) {
       onToast('Enter the player’s numeric Telegram ID, or leave it blank to credit your own account.');
       return;
     }
