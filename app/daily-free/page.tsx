@@ -36,7 +36,7 @@ import {
   buyRacingNitroWithCoins,
   claimShooterAdPowerup,
 } from '@/lib/dailyFree';
-import { getGameStateSnapshot, addGameCoins } from '@/lib/storage';
+import { getGameStateSnapshot, addGameCoins, spendStreetCoins } from '@/lib/storage';
 import {
   playCoinSound,
   playSuccessSound,
@@ -329,14 +329,18 @@ export default function DailyFreePage() {
   };
 
   // Buy Nitro with Coins
-  const handleBuyNitro = () => {
+  const handleBuyNitro = async () => {
     if (currentCoins < 50) {
       showToast('Need at least 50 SC to buy a nitro bottle!');
       playClickSound();
       return;
     }
 
-    addGameCoins(-50, '-50 SC - Purchased Nitro Bottle', 'task_reward');
+    const spend = await spendStreetCoins(50, 'daily_free_nitro_bottle');
+    if (!spend.success) {
+      showToast(spend.message);
+      return;
+    }
     buyRacingNitroWithCoins();
     playPickupSound();
     triggerFloatingTokens([{ label: '+1 NITRO', icon: '⚡' }]);

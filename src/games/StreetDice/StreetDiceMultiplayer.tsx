@@ -1,5 +1,6 @@
 'use client';
 
+import { gameNameStorageKey } from '@/lib/gameIdentity';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ArrowLeft,
@@ -28,6 +29,7 @@ import {
 } from '@/lib/sound';
 import { addGameCoins } from '@/lib/storage';
 import confetti from 'canvas-confetti';
+import { TurfWarMusicDock } from '@/src/games/TurfWarMusicDock';
 
 interface StreetDiceMultiplayerProps {
   onBack: () => void;
@@ -64,9 +66,11 @@ export function StreetDiceMultiplayer({
     return `p_${Date.now()}`;
   });
 
-  const [myName] = useState<string>(() => {
+  const [myName, setMyName] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       try {
+        const saved = localStorage.getItem(gameNameStorageKey('dice'));
+        if (saved) return saved;
         const tgName = window.Telegram?.WebApp?.initDataUnsafe?.user?.username;
         if (tgName) return `@${tgName}`;
       } catch {}
@@ -558,7 +562,11 @@ export function StreetDiceMultiplayer({
               </p>
             </div>
 
-            {/* Host Game Option */}
+            <div className="mb-4 flex gap-2 rounded-xl border border-amber-400/30 bg-black/40 p-3">
+            <input value={myName} maxLength={24} onChange={(e) => { const value = e.target.value.slice(0,24); setMyName(value); try { localStorage.setItem(gameNameStorageKey('dice'), value); } catch {} }} className="min-w-0 flex-1 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs text-white" placeholder="Your Street Dice name" />
+            <button type="button" onClick={() => { const value = myName.trim().replace(/\s+/g, ' '); if (!value) return; setMyName(value); localStorage.setItem(gameNameStorageKey('dice'), value); onToast('Street Dice name saved.'); }} className="rounded-lg bg-amber-400 px-3 py-2 text-[10px] font-black text-black">SAVE</button>
+          </div>
+          {/* Host Game Option */}
             <div className="p-4 rounded-3xl bg-[#141414] border border-[#FFD700]/40 shadow-xl mb-4">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 rounded-2xl bg-[#FFD700]/20 text-[#FFD700] flex items-center justify-center">
@@ -623,6 +631,10 @@ export function StreetDiceMultiplayer({
 
     return (
       <div className="w-full max-w-xl mx-auto">
+        <div className="mb-2 flex gap-2 rounded-xl border border-amber-400/30 bg-black/50 p-2">
+          <input value={myName} maxLength={24} onChange={(e) => { const value = e.target.value.slice(0,24); setMyName(value); try { localStorage.setItem(gameNameStorageKey('dice'), value); } catch {} }} className="min-w-0 flex-1 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs text-white" placeholder="Your Street Dice name" />
+          <button type="button" onClick={() => { const value = myName.trim().replace(/\s+/g, ' '); if (!value) return; setMyName(value); localStorage.setItem(gameNameStorageKey('dice'), value); if (roomCode) void requestRoom({ action: 'rename', roomCode, playerName: value }).then(() => onToast('Street Dice name saved.')).catch((e) => onToast(e instanceof Error ? e.message : 'Could not save name.')); }} className="rounded-lg bg-amber-400 px-3 py-2 text-[10px] font-black text-black">SAVE</button>
+        </div>
         <Lobby
           gameType="dice"
           roomCode={roomCode}
@@ -657,7 +669,8 @@ export function StreetDiceMultiplayer({
   const myColorCfg = PLAYER_COLORS[myPlayerColorIndex >= 0 ? myPlayerColorIndex : 0];
 
   return (
-    <div className="w-full max-w-md mx-auto flex flex-col h-full min-h-[92vh] bg-[#0A0A0A] text-white p-3 select-none justify-between animate-in fade-in">
+    <div className="relative w-full max-w-md mx-auto flex flex-col h-full min-h-[92vh] bg-[#0A0A0A] text-white p-3 select-none justify-between animate-in fade-in">
+      {roomCode && <TurfWarMusicDock roomCode={roomCode} isHost={isHost} apiEndpoint="/api/multiplayer/rooms" game="multiplayer" />}
       {/* MATCH HUD HEADER */}
       <div className="p-3 rounded-2xl bg-[#141414] border border-white/10 flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">

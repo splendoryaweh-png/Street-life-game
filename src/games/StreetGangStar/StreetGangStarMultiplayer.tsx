@@ -1,5 +1,6 @@
 'use client';
 import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { gameNameStorageKey } from '@/lib/gameIdentity';
 import { Shield, Zap, Crosshair, RotateCcw, Volume2, VolumeX, Heart, Coins, Car, ShoppingBag, MapPin, X, ArrowLeft, Users, Copy, Check, Trophy, Flame, Radio, Send, Sparkles, Tv } from 'lucide-react';
 import { playShootSound, playReloadSound, playPickupSound, playCoinSound, playSuccessSound, playSirenSound, playClickSound } from '@/lib/sound';
 import { addGameCoins } from '@/lib/storage';
@@ -30,7 +31,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
     const telegramId = typeof window !== 'undefined' ? window.Telegram?.WebApp?.initDataUnsafe?.user?.id : undefined;
     return telegramId ? String(telegramId) : `player_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   });
-  const [myPlayerName] = useState<string>(() => { if (typeof window !== 'undefined') { const saved = localStorage.getItem('streetlife_username'); if (saved) return saved; } return `Hustler_${Math.floor(100 + Math.random() * 900)}`; });
+  const [myPlayerName] = useState<string>(() => { if (typeof window !== 'undefined') { const saved = localStorage.getItem(gameNameStorageKey('gangstar')); if (saved) return saved; } return `Hustler_${Math.floor(100 + Math.random() * 900)}`; });
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
   const [myTeam, setMyTeam] = useState<'blue' | 'red'>('blue');
   const [showTeamModal, setShowTeamModal] = useState<boolean>(false);
@@ -360,6 +361,27 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
     }).catch(() => { if (!cancelled) setAccountBalance(null); });
     return () => { cancelled = true; };
   }, [showShopModal]);
+
+  useEffect(() => {
+    const initData = getTelegramInitData();
+    if (!initData) return;
+    let cancelled = false;
+    fetch('/api/streetgangstar/rooms', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'get_inventory', initData }),
+    }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok || !result?.ok) throw new Error(result?.error || 'Inventory unavailable.');
+      if (cancelled) return;
+      const s = gameStateRef.current;
+      for (const weaponKey of result.ownedWeapons || []) {
+        if (weaponKey in s.unlockedGuns) s.unlockedGuns[weaponKey as WeaponType] = true;
+      }
+    }).catch(() => {
+      // Keep multiplayer playable if inventory lookup is temporarily unavailable.
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const fireGuidedMissile = useCallback(() => {
     const s = gameStateRef.current; const p = s.player;

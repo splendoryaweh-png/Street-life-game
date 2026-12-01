@@ -1,5 +1,6 @@
 'use client';
 
+import { gameNameStorageKey } from '@/lib/gameIdentity';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Swords,
@@ -94,7 +95,7 @@ export function TurfWarLobby({
         const tg = window.Telegram?.WebApp?.initDataUnsafe?.user?.username;
         if (tg) return `@${tg}`;
       } catch {}
-      const saved = localStorage.getItem('streetlife_username');
+      const saved = localStorage.getItem(gameNameStorageKey('turfwar'));
       if (saved) return saved;
     }
     return `Hustler_${Math.floor(100 + Math.random() * 900)}`;
@@ -313,11 +314,12 @@ export function TurfWarLobby({
                 <input
                   type="text"
                   value={myName}
-                  onChange={(e) => setMyName(e.target.value)}
+                  onChange={(e) => { const next = e.target.value.slice(0, 18); setMyName(next); try { localStorage.setItem(gameNameStorageKey('turfwar'), next); } catch {} }}
                   maxLength={18}
                   className="bg-transparent border-b border-white/20 text-xs font-black uppercase text-white focus:outline-none focus:border-[#FFD700] px-1 py-0.5"
                   placeholder={t("turf_name_placeholder", "Your Hustler Name")}
                 />
+                <button type="button" onClick={() => { const clean = myName.trim().replace(/\s+/g, " "); if (!clean) return; setMyName(clean); localStorage.setItem(gameNameStorageKey("turfwar"), clean); onToast("Turf War name saved."); }} className="rounded-lg bg-amber-400 px-2 py-1.5 text-[9px] font-black text-black">SAVE</button>
               </div>
               <span className="text-[10px] text-gray-400 font-mono uppercase">{t('turf_lobby_hero', 'LOBBY HERO')}</span>
             </div>

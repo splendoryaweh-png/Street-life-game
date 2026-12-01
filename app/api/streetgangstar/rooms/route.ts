@@ -44,6 +44,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, balance: Number(player.coins) || 0 });
     }
 
+    if (action === 'get_inventory') {
+      const [{ data: weaponRows, error: weaponError }, { data: tankRows, error: tankError }] = await Promise.all([
+        db.from('streetgangstar_wallet_transactions')
+          .select('item_key').eq('telegram_id', user.id).eq('purchase_mode', 'weapon').lt('amount', 0),
+        db.from('streetgangstar_tank_purchase_receipts')
+          .select('tank_key').eq('telegram_id', user.id).eq('purchase_mode', 'singleplayer'),
+      ]);
+      if (weaponError) throw weaponError;
+      if (tankError) throw tankError;
+      const ownedWeapons = [...new Set((weaponRows || []).map((row: { item_key: string }) => row.item_key))];
+      return NextResponse.json({
+        ok: true,
+        ownedWeapons,
+        ownsArmouredTank: (tankRows || []).length > 0,
+      }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
     if (action === 'purchase_weapon') {
       const purchaseKey = cleanText(body?.purchaseKey, 100, '');
       const weaponKey = cleanText(body?.weaponKey, 40, '');

@@ -1,5 +1,6 @@
 'use client';
 
+import { gameNameStorageKey } from '@/lib/gameIdentity';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Flag,
@@ -105,6 +106,7 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
   const [selectedCar, setSelectedCar] = useState<RaceCarSkin>(RACE_CARS[0]);
   const [copied, setCopied] = useState(false);
   const [isReady, setIsReady] = useState(false);
+  const [myName, setMyName] = useState<string>(() => { if (typeof window === 'undefined') return 'Street Racer'; return localStorage.getItem(gameNameStorageKey('race')) || `Racer_${Math.floor(100 + Math.random() * 900)}`; });
 
   // My player
   const [myId] = useState<string>(() => {
@@ -116,7 +118,7 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
     if (!initData) throw new Error('Open Street Life inside Telegram to use multiplayer.');
     const response = await fetch('/api/multiplayer/rooms', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...payload, initData }),
+      body: JSON.stringify({ ...payload, playerName: payload.playerName || myName, initData }),
     });
     const result = await response.json();
     if (!response.ok || !result.ok) throw new Error(result.error || 'Multiplayer request failed.');
@@ -269,6 +271,10 @@ export const StreetRaceLobby: React.FC<StreetRaceLobbyProps> = ({
         </div>
       </div>
 
+      <div className="mt-4 max-w-6xl mx-auto w-full flex gap-2 rounded-xl border border-amber-400/30 bg-slate-900/80 p-3">
+        <input value={myName} maxLength={24} onChange={(e) => { const value = e.target.value.slice(0,24); setMyName(value); try { localStorage.setItem(gameNameStorageKey('race'), value); } catch {} }} className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-black/40 px-3 py-2 text-xs text-white" placeholder="Your Street Race name" />
+        <button type="button" onClick={() => { const value = myName.trim().replace(/\s+/g, ' '); if (!value) return; setMyName(value); localStorage.setItem(gameNameStorageKey('race'), value); if (isJoinedRoom && roomCode) void requestRoom({ action: 'rename', roomCode, playerName: value }).then(() => onToast('Street Race name saved.')).catch((e) => onToast(e instanceof Error ? e.message : 'Could not save name.')); else onToast('Street Race name saved.'); }} className="rounded-lg bg-amber-400 px-3 py-2 text-[10px] font-black text-black">SAVE NAME</button>
+      </div>
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 mt-6 max-w-6xl mx-auto w-full">
         {/* LEFT COLUMN: ROOM SETUP OR LOBBY SLOTS (7 COLS) */}
         <div className="lg:col-span-7 flex flex-col gap-4">

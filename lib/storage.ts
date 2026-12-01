@@ -14,8 +14,35 @@ import {
   PostedSong,
   AdminLog,
 } from '@/types/game';
+import { getTelegramInitData } from '@/lib/telegram';
 
 const SAVE_KEY_V2 = 'streetLife_save_v2';
+
+// Browser progress is namespaced by Telegram's numeric account ID. This is
+// only a local-storage partition key; server APIs must still verify signed initData.
+function getTelegramStorageAccountId(): string | null {
+  if (typeof window === 'undefined') return null;
+  const id = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
+  return id === undefined || id === null ? null : String(id);
+}
+
+const accountStorage = {
+  getItem(key: string): string | null {
+    const id = getTelegramStorageAccountId();
+    return id ? window.localStorage.getItem(`streetLife:${id}:${key}`) : null;
+  },
+  setItem(key: string, value: string): void {
+    const id = getTelegramStorageAccountId();
+    if (id) window.localStorage.setItem(`streetLife:${id}:${key}`, value);
+  },
+  removeItem(key: string): void {
+    const id = getTelegramStorageAccountId();
+    if (id) window.localStorage.removeItem(`streetLife:${id}:${key}`);
+  },
+};
+
+let hydratedAccountId: string | null = null;
+let accountActivationListenerAttached = false;
 
 export const DEFAULT_WITHDRAWALS: WithdrawalRecord[] = [
   {
@@ -42,36 +69,7 @@ export const DEFAULT_WITHDRAWALS: WithdrawalRecord[] = [
   },
 ];
 
-export const DEFAULT_TRANSACTIONS: CoinTransaction[] = [
-  {
-    id: 'tx_seed_1',
-    type: 'referral',
-    description: '+10 for referral',
-    amount: 10,
-    timestamp: 1773489000000,
-  },
-  {
-    id: 'tx_seed_2',
-    type: 'boss_kill',
-    description: '+10 for boss kill',
-    amount: 10,
-    timestamp: 1773487000000,
-  },
-  {
-    id: 'tx_seed_3',
-    type: 'welcome_bonus',
-    description: '+10 for welcome bonus',
-    amount: 10,
-    timestamp: 1773484000000,
-  },
-  {
-    id: 'tx_seed_4',
-    type: 'daily_reward',
-    description: '+10 for daily claim',
-    amount: 10,
-    timestamp: 1773480000000,
-  },
-];
+export const DEFAULT_TRANSACTIONS: CoinTransaction[] = [];
 
 export const DEFAULT_INVENTORY_ITEMS: InventoryItem[] = [
   {
@@ -374,7 +372,6 @@ function persistState(state: UserGameState) {
   try {
     const validRentExpiry = state.rentExpiry && state.rentExpiry > 0 ? state.rentExpiry : Date.now() + DEFAULT_RENT_DURATION;
     const dataToSave = {
-      streetCoin: state.streetCoin,
       myReferralCode: state.myReferralCode,
       deviceId: state.deviceId,
       hasPlayedToday: state.hasPlayedToday,
@@ -420,33 +417,31 @@ function persistState(state: UserGameState) {
       studioAdDayMap: state.studioAdDayMap || {},
       lastPostTimestamp: state.lastPostTimestamp || 0,
     };
-    localStorage.setItem(SAVE_KEY_V2, JSON.stringify(dataToSave));
-    localStorage.setItem('streetCoin', state.streetCoin.toString());
-    localStorage.setItem('shooterLevel', state.shooterLevel.toString());
-    localStorage.setItem('rentExpiry', validRentExpiry.toString());
-    localStorage.setItem('streetLife_checksum', calculateChecksum(state.streetCoin, validRentExpiry));
+    accountStorage.setItem(SAVE_KEY_V2, JSON.stringify(dataToSave));
+    accountStorage.setItem('shooterLevel', state.shooterLevel.toString());
+    accountStorage.setItem('rentExpiry', validRentExpiry.toString());
 
     // Direct localStorage keys required by Prom 4, Prom 5, and Prom 6
     if (state.inventoryArray) {
-      localStorage.setItem('inventoryArray', JSON.stringify(state.inventoryArray));
+      accountStorage.setItem('inventoryArray', JSON.stringify(state.inventoryArray));
     }
     if (state.equippedItems) {
-      localStorage.setItem('equippedItems', JSON.stringify(state.equippedItems));
+      accountStorage.setItem('equippedItems', JSON.stringify(state.equippedItems));
     }
     if (typeof state.watchCountDaily === 'number') {
-      localStorage.setItem('watchCountDaily', state.watchCountDaily.toString());
+      accountStorage.setItem('watchCountDaily', state.watchCountDaily.toString());
     }
     if (state.lastWatchDate) {
-      localStorage.setItem('lastWatchDate', state.lastWatchDate);
+      accountStorage.setItem('lastWatchDate', state.lastWatchDate);
     }
     // PROM 6: Task System Direct Keys
     if (state.completedTasks) {
-      localStorage.setItem('completedTasks', JSON.stringify(state.completedTasks));
-      localStorage.setItem('streetLife_completedTasks', JSON.stringify(state.completedTasks));
+      accountStorage.setItem('completedTasks', JSON.stringify(state.completedTasks));
+      accountStorage.setItem('streetLife_completedTasks', JSON.stringify(state.completedTasks));
     }
     if (state.taskProgress) {
-      localStorage.setItem('taskProgress', JSON.stringify(state.taskProgress));
-      localStorage.setItem('streetLife_taskProgress', JSON.stringify(state.taskProgress));
+      accountStorage.setItem('taskProgress', JSON.stringify(state.taskProgress));
+      accountStorage.setItem('streetLife_taskProgress', JSON.stringify(state.taskProgress));
     }
   } catch (err) {
     console.error('Failed to save to localStorage streetLife_save_v2:', err);
@@ -470,14 +465,27 @@ function calculateHeatDecay(heat: number, lastUpdate: number, now: number): { ne
 export function subscribeGameState(listener: () => void) {
   listeners.push(listener);
 
+  // Telegram may inject initData after the first React render. Re-run hydration
+  // when the app announces that the Telegram bridge is ready or account changes.
+  if (typeof window !== 'undefined' && !accountActivationListenerAttached) {
+    accountActivationListenerAttached = true;
+    window.addEventListener('streetlife_telegram_user_ready', () => {
+      const unsubscribe = subscribeGameState(() => {});
+      unsubscribe();
+    });
+  }
+
   // When client mounts and subscribes, hydrate from localStorage streetLife_save_v2
-  if (typeof window !== 'undefined' && !isInitialized) {
+  if (typeof window !== 'undefined' && getTelegramStorageAccountId() && (!isInitialized || hydratedAccountId !== getTelegramStorageAccountId())) {
+    const activeAccountId = getTelegramStorageAccountId();
     isInitialized = true;
+    hydratedAccountId = activeAccountId;
+    currentSnapshot = { ...SERVER_GAME_STATE_SNAPSHOT };
     try {
       const now = Date.now();
       let loadedData: Partial<UserGameState> = {};
 
-      const rawV2 = localStorage.getItem(SAVE_KEY_V2);
+      const rawV2 = accountStorage.getItem(SAVE_KEY_V2);
       if (rawV2) {
         try {
           loadedData = JSON.parse(rawV2);
@@ -486,14 +494,12 @@ export function subscribeGameState(listener: () => void) {
         }
       } else {
         // Fallback / migration from legacy v1 individual keys
-        const storedCoin = localStorage.getItem('streetCoin');
-        const storedReferral = localStorage.getItem('myReferralCode');
-        const storedDevice = localStorage.getItem('deviceId');
-        const storedPlayed = localStorage.getItem('hasPlayedToday');
-        const storedStreak = localStorage.getItem('dailyStreak');
-        const storedLastClaim = localStorage.getItem('lastClaimDate');
+        const storedReferral = accountStorage.getItem('myReferralCode');
+        const storedDevice = accountStorage.getItem('deviceId');
+        const storedPlayed = accountStorage.getItem('hasPlayedToday');
+        const storedStreak = accountStorage.getItem('dailyStreak');
+        const storedLastClaim = accountStorage.getItem('lastClaimDate');
 
-        if (storedCoin) loadedData.streetCoin = parseInt(storedCoin, 10);
         if (storedReferral) loadedData.myReferralCode = storedReferral;
         if (storedDevice) loadedData.deviceId = storedDevice;
         if (storedPlayed) loadedData.hasPlayedToday = storedPlayed === 'true';
@@ -504,17 +510,8 @@ export function subscribeGameState(listener: () => void) {
       // Generate deviceId & myReferralCode if missing
       const deviceId = loadedData.deviceId || generateDeviceId();
       const myReferralCode = loadedData.myReferralCode || generateReferralCode();
-      const storedStreetCoin = typeof loadedData.streetCoin === 'number' && Number.isSafeInteger(loadedData.streetCoin) && loadedData.streetCoin >= 0
-        ? loadedData.streetCoin
-        : 1000;
-      const checksumRentExpiryRaw = localStorage.getItem('rentExpiry') || String(loadedData.rentExpiry || 0);
-      const checksumRentExpiry = parseInt(checksumRentExpiryRaw, 10);
-      const storedCoinChecksum = localStorage.getItem('streetLife_checksum');
-      const checksumIsValid = !storedCoinChecksum || !Number.isFinite(checksumRentExpiry) || checksumRentExpiry <= 0
-        || storedCoinChecksum === calculateChecksum(storedStreetCoin, checksumRentExpiry);
-      // Fall back to the canonical 1,000-coin starting balance if a saved balance
-      // has been altered or corrupted without a matching integrity checksum.
-      const streetCoin = checksumIsValid ? storedStreetCoin : 1000;
+      // Street Coin is account data: never hydrate it from this device's browser storage.
+      const streetCoin = 1000; // temporary display value until the signed Supabase balance loads
       const hasPlayedToday = !!loadedData.hasPlayedToday;
       const dailyStreak = loadedData.dailyStreak || 1;
       const lastClaimDate = loadedData.lastClaimDate || null;
@@ -542,7 +539,7 @@ export function subscribeGameState(listener: () => void) {
 
       // Prom 2 & Transactions hydration
       let shooterLevel = typeof loadedData.shooterLevel === 'number' ? loadedData.shooterLevel : 1;
-      const storedShooterLevel = localStorage.getItem('shooterLevel');
+      const storedShooterLevel = accountStorage.getItem('shooterLevel');
       if (storedShooterLevel) {
         const parsed = parseInt(storedShooterLevel, 10);
         if (!isNaN(parsed) && parsed >= 1) shooterLevel = parsed;
@@ -560,9 +557,8 @@ export function subscribeGameState(listener: () => void) {
         ? loadedData.selectedBike
         : ownedBikes[0];
       const riderMission = typeof loadedData.riderMission === 'number' ? loadedData.riderMission : 1;
-      const transactions = Array.isArray(loadedData.transactions) && loadedData.transactions.length > 0
-        ? loadedData.transactions
-        : DEFAULT_TRANSACTIONS;
+      // Transaction history is server-ledger data; never hydrate sample/local transactions.
+      const transactions: CoinTransaction[] = [];
       const withdrawals = Array.isArray(loadedData.withdrawals) && loadedData.withdrawals.length > 0
         ? loadedData.withdrawals
         : DEFAULT_WITHDRAWALS;
@@ -573,7 +569,7 @@ export function subscribeGameState(listener: () => void) {
       // PROM 5: Inventory Hydration
       let inventoryArray = DEFAULT_INVENTORY_ARRAY;
       try {
-        const rawInv = localStorage.getItem('inventoryArray');
+        const rawInv = accountStorage.getItem('inventoryArray');
         if (rawInv) {
           const parsed = JSON.parse(rawInv);
           if (Array.isArray(parsed) && parsed.length > 0) inventoryArray = parsed;
@@ -586,7 +582,7 @@ export function subscribeGameState(listener: () => void) {
 
       let equippedItems = DEFAULT_EQUIPPED_ITEMS;
       try {
-        const rawEquipped = localStorage.getItem('equippedItems');
+        const rawEquipped = accountStorage.getItem('equippedItems');
         if (rawEquipped) {
           const parsed = JSON.parse(rawEquipped);
           if (Array.isArray(parsed)) equippedItems = parsed;
@@ -599,9 +595,9 @@ export function subscribeGameState(listener: () => void) {
 
       // PROM 4: Watch Ads Hydration
       const todayStr = new Date().toISOString().split('T')[0];
-      let lastWatchDate = localStorage.getItem('lastWatchDate') || loadedData.lastWatchDate || todayStr;
+      let lastWatchDate = accountStorage.getItem('lastWatchDate') || loadedData.lastWatchDate || todayStr;
       let watchCountDaily = 0;
-      const rawWatchCount = localStorage.getItem('watchCountDaily');
+      const rawWatchCount = accountStorage.getItem('watchCountDaily');
       if (rawWatchCount !== null) {
         watchCountDaily = parseInt(rawWatchCount, 10) || 0;
       } else if (typeof loadedData.watchCountDaily === 'number') {
@@ -612,8 +608,8 @@ export function subscribeGameState(listener: () => void) {
       if (lastWatchDate !== todayStr) {
         watchCountDaily = 0;
         lastWatchDate = todayStr;
-        localStorage.setItem('watchCountDaily', '0');
-        localStorage.setItem('lastWatchDate', todayStr);
+        accountStorage.setItem('watchCountDaily', '0');
+        accountStorage.setItem('lastWatchDate', todayStr);
       }
 
       const boostUntil = typeof loadedData.boostUntil === 'number' ? loadedData.boostUntil : null;
@@ -621,7 +617,7 @@ export function subscribeGameState(listener: () => void) {
       // PROM 6: Task System Hydration
       let completedTasks: Record<string, boolean> = { ...DEFAULT_COMPLETED_TASKS };
       try {
-        const rawCompleted = localStorage.getItem('completedTasks') || localStorage.getItem('streetLife_completedTasks');
+        const rawCompleted = accountStorage.getItem('completedTasks') || accountStorage.getItem('streetLife_completedTasks');
         if (rawCompleted) {
           const parsed = JSON.parse(rawCompleted);
           if (parsed && typeof parsed === 'object') {
@@ -644,7 +640,7 @@ export function subscribeGameState(listener: () => void) {
 
       let taskProgress: Record<string, number> = { ...DEFAULT_TASK_PROGRESS };
       try {
-        const rawProgress = localStorage.getItem('taskProgress') || localStorage.getItem('streetLife_taskProgress');
+        const rawProgress = accountStorage.getItem('taskProgress') || accountStorage.getItem('streetLife_taskProgress');
         if (rawProgress) {
           const parsed = JSON.parse(rawProgress);
           if (parsed && typeof parsed === 'object') {
@@ -705,18 +701,18 @@ export function subscribeGameState(listener: () => void) {
         // Studio Rent & Security
         studioLevel: loadedData.studioLevel || 0,
         rentExpiry: (() => {
-          const storedRent = typeof window !== 'undefined' ? localStorage.getItem('rentExpiry') : null;
+          const storedRent = typeof window !== 'undefined' ? accountStorage.getItem('rentExpiry') : null;
           if (storedRent) {
             const p = parseInt(storedRent, 10);
             if (!isNaN(p) && p > 0) return p;
           }
           return loadedData.rentExpiry && loadedData.rentExpiry > 0 ? loadedData.rentExpiry : now + DEFAULT_RENT_DURATION;
         })(),
-        userEmail: loadedData.userEmail || (typeof window !== 'undefined' ? localStorage.getItem('userEmail') || '' : ''),
+        userEmail: loadedData.userEmail || (typeof window !== 'undefined' ? accountStorage.getItem('userEmail') || '' : ''),
         isBanned: !!loadedData.isBanned,
         postedSongs: loadedData.postedSongs || (typeof window !== 'undefined' ? (() => {
           try {
-            const r = localStorage.getItem('streetLife_postedSongs');
+            const r = accountStorage.getItem('streetLife_postedSongs');
             return r ? JSON.parse(r) : [];
           } catch {
             return [];
@@ -779,6 +775,53 @@ export function tickGameState(): void {
 }
 
 // Update Coin
+// Apply a balance returned by the server for the currently verified Telegram account.
+// This value is deliberately not written to accountStorage.
+export async function spendStreetCoins(amount: number, itemKey: string): Promise<{ success: boolean; balance?: number; message: string }> {
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1000000000 ||
+      !/^[A-Za-z0-9:_-]{1,120}$/.test(itemKey)) {
+    return { success: false, message: 'Invalid coin spend request.' };
+  }
+  const initData = getTelegramInitData();
+  if (!initData) return { success: false, message: 'Reopen Street Life from Telegram before spending coins.' };
+  try {
+    const response = await fetch('/api/player/spend-coins', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-telegram-init-data': initData },
+      cache: 'no-store',
+      body: JSON.stringify({ amount, itemKey }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (Number.isSafeInteger(result.balance) && result.balance >= 0) {
+      setAuthoritativeStreetCoin(result.balance);
+    }
+    if (!response.ok || !result.ok || !Number.isSafeInteger(result.balance)) {
+      return { success: false, balance: Number.isSafeInteger(result.balance) ? result.balance : undefined, message: result.error || 'Coin spending was not saved.' };
+    }
+    return { success: true, balance: result.balance, message: 'Purchase saved.' };
+  } catch {
+    return { success: false, message: 'Could not reach the Street Life server. No coins were spent.' };
+  }
+}
+
+export function setAuthoritativeStreetCoin(amount: number): void {
+  if (!Number.isSafeInteger(amount) || amount < 0) return;
+  currentSnapshot = { ...currentSnapshot, streetCoin: amount };
+  notifyListeners();
+}
+
+export function setAuthoritativeTransactions(transactions: CoinTransaction[]): void {
+  if (!Array.isArray(transactions)) return;
+  const safeTransactions = transactions.filter((entry) =>
+    entry && typeof entry.id === 'string' &&
+    Number.isSafeInteger(entry.amount) &&
+    Number.isFinite(entry.timestamp) &&
+    typeof entry.description === 'string'
+  ).slice(0, 30);
+  currentSnapshot = { ...currentSnapshot, transactions: safeTransactions };
+  notifyListeners();
+}
+
 export function saveCoins(amount: number): void {
   currentSnapshot = {
     ...currentSnapshot,
@@ -800,28 +843,21 @@ export function saveHasPlayedToday(played: boolean): void {
 
 // Update Daily Streak & Last Claim Date
 export function saveDailyClaim(newCoins: number, newStreak: number): void {
+  // The server has already atomically claimed the reward and returned the
+  // authoritative balance. Do not manufacture a local transaction: transaction
+  // history must come from the server ledger, not browser-generated entries.
+  if (!Number.isSafeInteger(newCoins) || newCoins < 0) return;
   const todayStr = new Date().toISOString().split('T')[0];
-  const earned = Math.max(0, newCoins - currentSnapshot.streetCoin);
-  const now = Date.now();
-  const newTx: CoinTransaction = {
-    id: `tx_${now}_${Math.random().toString(36).substring(2, 6)}`,
-    type: 'daily_reward',
-    description: `+${earned || 50} for daily claim`,
-    amount: earned || 50,
-    timestamp: now,
-  };
-  const updatedTransactions = [newTx, ...(currentSnapshot.transactions || [])].slice(0, 25);
   currentSnapshot = {
     ...currentSnapshot,
     streetCoin: newCoins,
     dailyStreak: newStreak,
     lastClaimDate: todayStr,
-    transactions: updatedTransactions,
+    transactions: currentSnapshot.transactions || [],
   };
   persistState(currentSnapshot);
   notifyListeners();
 }
-
 // Reset Daily State for Testing
 export function resetDailyTestState(): void {
   currentSnapshot = {
@@ -835,17 +871,19 @@ export function resetDailyTestState(): void {
 // ==================== BANK ROBBERY ACTIONS ====================
 
 // Buy a Tool from Tools Shop
-export function buyRobberyTool(toolId: RobberyToolId, price: number): { success: boolean; message: string } {
+export async function buyRobberyTool(toolId: RobberyToolId, price: number): Promise<{ success: boolean; message: string }> {
   if (currentSnapshot.streetCoin < price) {
     return { success: false, message: `Insufficient coins! Need ${price.toLocaleString()} coins.` };
   }
 
+  const spend = await spendStreetCoins(price, `armory_${toolId}`);
+  if (!spend.success) return { success: false, message: spend.message };
   const updatedTools = [...currentSnapshot.ownedTools, toolId];
   const newCount = updatedTools.filter((t) => t === toolId).length;
 
   currentSnapshot = {
     ...currentSnapshot,
-    streetCoin: currentSnapshot.streetCoin - price,
+    streetCoin: spend.balance!,
     ownedTools: updatedTools,
   };
   persistState(currentSnapshot);
@@ -990,15 +1028,17 @@ export function fastForwardActiveRobbery(): { isSuccess: boolean; reward: number
 }
 
 // Pay 300 coins bribe to reduce heat to 50%
-export function payPoliceBribe(): { success: boolean; message: string } {
+export async function payPoliceBribe(): Promise<{ success: boolean; message: string }> {
   const BRIBE_COST = 300;
   if (currentSnapshot.streetCoin < BRIBE_COST) {
     return { success: false, message: `Need ${BRIBE_COST} coins to pay off dirty cops!` };
   }
 
+  const spend = await spendStreetCoins(BRIBE_COST, 'police_bribe');
+  if (!spend.success) return { success: false, message: spend.message };
   currentSnapshot = {
     ...currentSnapshot,
-    streetCoin: currentSnapshot.streetCoin - BRIBE_COST,
+    streetCoin: spend.balance!,
     heatLevel: 50,
     lastHeatUpdate: Date.now(),
     cooldownUntil: null,
@@ -1698,14 +1738,14 @@ export function getHustleHubState(userId = 'anon'): HustleHubState {
   if (typeof window === 'undefined') return defaultState;
 
   try {
-    const raw = localStorage.getItem(`${HUSTLE_HUB_KEY}_${userId}`);
+    const raw = accountStorage.getItem(`${HUSTLE_HUB_KEY}_${userId}`);
     if (!raw) return defaultState;
     const parsed = JSON.parse(raw);
     // Reset daily recording count if new date
     if (parsed.todayRecordingsDate !== todayStr) {
       parsed.todayRecordingsCount = 0;
       parsed.todayRecordingsDate = todayStr;
-      localStorage.setItem(`${HUSTLE_HUB_KEY}_${userId}`, JSON.stringify(parsed));
+      accountStorage.setItem(`${HUSTLE_HUB_KEY}_${userId}`, JSON.stringify(parsed));
     }
     return { ...defaultState, ...parsed };
   } catch {
@@ -1718,7 +1758,7 @@ export function saveHustleHubState(userId = 'anon', update: Partial<HustleHubSta
   const updated: HustleHubState = { ...current, ...update };
   if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem(`${HUSTLE_HUB_KEY}_${userId}`, JSON.stringify(updated));
+      accountStorage.setItem(`${HUSTLE_HUB_KEY}_${userId}`, JSON.stringify(updated));
     } catch (e) {
       console.warn('Hustle hub save error:', e);
     }
@@ -1732,7 +1772,7 @@ export function saveHustleHubState(userId = 'anon', update: Partial<HustleHubSta
 
 export function getRentExpiry(): number {
   if (typeof window === 'undefined') return Date.now() + DEFAULT_RENT_DURATION;
-  const stored = localStorage.getItem('rentExpiry');
+  const stored = accountStorage.getItem('rentExpiry');
   if (stored) {
     const val = parseInt(stored, 10);
     if (!isNaN(val) && val > 0) return val;
@@ -1913,7 +1953,7 @@ export function savePostedSong(song: Omit<PostedSong, 'id' | 'timestamp'>): { su
   };
 
   if (typeof window !== 'undefined') {
-    localStorage.setItem('streetLife_postedSongs', JSON.stringify(updatedSongs));
+    accountStorage.setItem('streetLife_postedSongs', JSON.stringify(updatedSongs));
   }
   persistState(currentSnapshot);
   notifyListeners();
@@ -1924,7 +1964,7 @@ export function savePostedSong(song: Omit<PostedSong, 'id' | 'timestamp'>): { su
 export function getStoredPostedSongs(): PostedSong[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem('streetLife_postedSongs');
+    const raw = accountStorage.getItem('streetLife_postedSongs');
     if (!raw) return [];
     return JSON.parse(raw);
   } catch {
@@ -1942,7 +1982,7 @@ export function setUserEmail(email: string): void {
     userEmail: email.trim().toLowerCase(),
   };
   if (typeof window !== 'undefined') {
-    localStorage.setItem('userEmail', email.trim().toLowerCase());
+    accountStorage.setItem('userEmail', email.trim().toLowerCase());
   }
   persistState(currentSnapshot);
   notifyListeners();
@@ -1951,7 +1991,7 @@ export function setUserEmail(email: string): void {
 export function logAdminAction(adminEmail: string, action: string, details: string): void {
   if (typeof window === 'undefined') return;
   try {
-    const existingRaw = localStorage.getItem('streetLife_adminLogs');
+    const existingRaw = accountStorage.getItem('streetLife_adminLogs');
     const existing: AdminLog[] = existingRaw ? JSON.parse(existingRaw) : [];
     const newLog: AdminLog = {
       id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -1960,7 +2000,7 @@ export function logAdminAction(adminEmail: string, action: string, details: stri
       details,
       timestamp: Date.now(),
     };
-    localStorage.setItem('streetLife_adminLogs', JSON.stringify([newLog, ...existing].slice(0, 50)));
+    accountStorage.setItem('streetLife_adminLogs', JSON.stringify([newLog, ...existing].slice(0, 50)));
   } catch (err) {
     console.warn('Admin log error:', err);
   }
@@ -1969,7 +2009,7 @@ export function logAdminAction(adminEmail: string, action: string, details: stri
 export function getAdminLogs(): AdminLog[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem('streetLife_adminLogs');
+    const raw = accountStorage.getItem('streetLife_adminLogs');
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
@@ -2003,7 +2043,7 @@ export function adminDeleteSong(songId: string): void {
     postedSongs: updated,
   };
   if (typeof window !== 'undefined') {
-    localStorage.setItem('streetLife_postedSongs', JSON.stringify(updated));
+    accountStorage.setItem('streetLife_postedSongs', JSON.stringify(updated));
   }
   persistState(currentSnapshot);
   notifyListeners();
@@ -2024,11 +2064,11 @@ export function adminToggleBan(targetUserId?: string): boolean {
 
 export function adminResetAll(): void {
   if (typeof window !== 'undefined') {
-    localStorage.removeItem(SAVE_KEY_V2);
-    localStorage.removeItem('streetCoin');
-    localStorage.removeItem('rentExpiry');
-    localStorage.removeItem('streetLife_checksum');
-    localStorage.removeItem('streetLife_postedSongs');
+    accountStorage.removeItem(SAVE_KEY_V2);
+    accountStorage.removeItem('streetCoin');
+    accountStorage.removeItem('rentExpiry');
+    accountStorage.removeItem('streetLife_checksum');
+    accountStorage.removeItem('streetLife_postedSongs');
   }
   currentSnapshot = {
     ...SERVER_GAME_STATE_SNAPSHOT,
@@ -2058,7 +2098,7 @@ export function recordWithdrawalClick(data: {
 }): WithdrawalClickRecord[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem('withdrawalRequests');
+    const raw = accountStorage.getItem('withdrawalRequests');
     const existing: WithdrawalClickRecord[] = raw ? JSON.parse(raw) : [];
     const newRecord: WithdrawalClickRecord = {
       userId: data.userId || 'anonymous',
@@ -2068,7 +2108,7 @@ export function recordWithdrawalClick(data: {
       status: data.status || 'Clicked - Waiting for Nov 30',
     };
     const updated = [newRecord, ...existing];
-    localStorage.setItem('withdrawalRequests', JSON.stringify(updated));
+    accountStorage.setItem('withdrawalRequests', JSON.stringify(updated));
     return updated;
   } catch (err) {
     console.warn('Error recording withdrawal click:', err);
@@ -2079,7 +2119,7 @@ export function recordWithdrawalClick(data: {
 export function getWithdrawalClickRecords(): WithdrawalClickRecord[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem('withdrawalRequests');
+    const raw = accountStorage.getItem('withdrawalRequests');
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];

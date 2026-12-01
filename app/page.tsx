@@ -22,6 +22,8 @@ import {
   applyInviteCode,
   simulateReferralInvited,
   tickGameState,
+  setAuthoritativeStreetCoin,
+  setAuthoritativeTransactions,
 } from '@/lib/storage';
 import { initTelegramWebApp, getTelegramInitData, BotNotification } from '@/lib/telegram';
 import { playCoinSound, playClickSound, playSuccessSound } from '@/lib/sound';
@@ -216,6 +218,30 @@ export default function StreetLifeApp() {
         if (!response.ok || !result.ok) {
           throw new Error(result.error || 'Player registration failed.');
         }
+        // Load the canonical account wallet only after server-side Telegram verification.
+        const balanceResponse = await fetch('/api/player/balance', {
+          method: 'GET',
+          headers: { 'x-telegram-init-data': initData },
+          cache: 'no-store',
+        });
+        const balanceResult = await balanceResponse.json().catch(() => ({}));
+        if (!balanceResponse.ok || !Number.isSafeInteger(balanceResult.coins) || balanceResult.coins < 0) {
+          throw new Error(balanceResult.error || 'Could not load your saved Street Coin balance.');
+        }
+        if (active) setAuthoritativeStreetCoin(balanceResult.coins);
+        // Load only ledger-backed transactions for this signed Telegram account.
+        const transactionsResponse = await fetch('/api/player/transactions', {
+          method: 'GET',
+          headers: { 'x-telegram-init-data': initData },
+          cache: 'no-store',
+        });
+        const transactionsResult = await transactionsResponse.json().catch(() => ({}));
+        if (active && transactionsResponse.ok && transactionsResult.ok && Array.isArray(transactionsResult.transactions)) {
+          setAuthoritativeTransactions(transactionsResult.transactions);
+        } else if (active) {
+          setAuthoritativeTransactions([]);
+          console.error('Could not load server transaction history:', transactionsResult.error || 'Invalid transaction response.');
+        }
       })
       .catch((error) => {
         if (active) console.error('Telegram player registration failed:', error);
@@ -283,11 +309,17 @@ export default function StreetLifeApp() {
     if (!Number.isSafeInteger(reward) || reward <= 0 || !Number.isInteger(streak) || streak < 1 || streak > 7) {
       throw new Error('The server returned an invalid daily reward.');
     }
+    const serverBalance = Number(result.balance);
+    if (!Number.isSafeInteger(serverBalance) || serverBalance < 0) {
+      throw new Error('The server did not return a valid saved Street Coin balance.');
+    }
+    // The database has already credited the reward. Use its exact balance;
+    // never add the reward to a possibly stale value held by this browser.
+    setAuthoritativeStreetCoin(serverBalance);
     if (!result.alreadyClaimed) {
-      const newTotal = gameState.streetCoin + reward;
-      saveDailyClaim(newTotal, streak);
+      saveDailyClaim(serverBalance, streak);
       playSuccessSound();
-      showToast(`Claimed +${reward} Street Coins ${result.perk ? `& ${result.perk}` : ''}! Total: ${newTotal.toLocaleString()} SC`);
+      showToast(`Claimed +${reward} Street Coins ${result.perk ? `& ${result.perk}` : ''}! Total: ${serverBalance.toLocaleString()} SC`);
     } else {
       showToast('You have already claimed today’s server-verified reward.');
     }

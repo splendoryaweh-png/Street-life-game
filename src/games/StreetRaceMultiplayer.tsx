@@ -9,6 +9,7 @@ import { HIGHWAY_LENGTH, generateHighwayMarkers, generateHighwayObstacles, rende
 import { playCoinSound, playSuccessSound, playPunchSound } from '@/lib/sound';
 import { addGameCoins } from '@/lib/storage';
 import confetti from 'canvas-confetti';
+import { TurfWarMusicDock } from '@/src/games/TurfWarMusicDock';
 
 interface RacerState { id: string; name: string; carSkin: RaceCarSkin; y: number; laneOffset: number; speed: number; nitro: number; isNitro: boolean; isBraking: boolean; isCrashed: boolean; crashTimer: number; isFinished: boolean; rank: number; isMe: boolean; }
 interface OvertakeAlert { id: string; text: string; }
@@ -17,6 +18,7 @@ interface Particle { x: number; y: number; vx: number; vy: number; life: number;
 export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg: string) => void; currentCoins: number; initialRoomCode?: string; }> = ({ onBack, onToast, currentCoins, initialRoomCode }) => {
   const [inRace, setInRace] = useState(false);
   const [roomCode, setRoomCode] = useState(initialRoomCode || '');
+  const [isHost, setIsHost] = useState(false);
   const [myCarSkin, setMyCarSkin] = useState<RaceCarSkin>(RACE_CARS[0]);
   const myRacerId = useRef(typeof window !== 'undefined' && window.Telegram?.WebApp?.initDataUnsafe?.user?.id
     ? String(window.Telegram.WebApp.initDataUnsafe.user.id)
@@ -87,7 +89,7 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
   const handleStartRace = (code: string, host: boolean, car: RaceCarSkin, lobbyPlayers: RaceLobbyPlayer[] = []) => {
     if (!supabase) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
     if (realtimeChannelRef.current) { void supabase.removeChannel(realtimeChannelRef.current); realtimeChannelRef.current = null; }
-    roomCodeRef.current = code; setRoomCode(code); setMyCarSkin(car); setInRace(false);
+    roomCodeRef.current = code; setRoomCode(code); setMyCarSkin(car); setIsHost(host); setInRace(false);
     obstaclesRef.current = generateHighwayObstacles(code);
     racersRef.current.clear();
     const roster = lobbyPlayers.length ? lobbyPlayers : [{
@@ -246,6 +248,7 @@ export const StreetRaceMultiplayer: React.FC<{ onBack: () => void; onToast: (msg
   
   return (
     <div className="relative w-full h-screen bg-black overflow-hidden text-white select-none">
+      {roomCode && <TurfWarMusicDock roomCode={roomCode} isHost={isHost} apiEndpoint="/api/multiplayer/rooms" game="multiplayer" />}
       <canvas ref={canvasRef} width={typeof window!== 'undefined'?window.innerWidth:1200} height={typeof window!== 'undefined'?window.innerHeight:800} className="w-full h-full block" />
       
       {/* TOP HUD - BACK NOW */}
