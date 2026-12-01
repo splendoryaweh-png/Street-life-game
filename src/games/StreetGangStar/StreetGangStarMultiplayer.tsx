@@ -154,8 +154,9 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
       }
     };
     const attachRealtimeChannel = () => {
-      if (!supabase) return;
-      const channel = supabase.channel(channelName, { config: { broadcast: { self: false } } });
+      const realtimeClient = supabase;
+      if (!realtimeClient) return;
+      const channel = realtimeClient.channel(channelName, { config: { broadcast: { self: false } } });
       channelRef.current = channel;
       channel.on('broadcast', { event: 'game' }, handleGameBroadcast).subscribe((status) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
@@ -164,7 +165,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
             reconnectTimer = window.setTimeout(() => {
               reconnectTimer = null;
               if (channelRef.current !== channel) return;
-              void supabase.removeChannel(channel).finally(() => {
+              void realtimeClient.removeChannel(channel).finally(() => {
                 if (channelRef.current === channel) {
                   channelRef.current = null;
                   attachRealtimeChannel();
