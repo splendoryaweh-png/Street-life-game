@@ -27,9 +27,7 @@ import {
   ExternalLink,
   Lock,
   ArrowLeft,
-  Flame,
 } from 'lucide-react';
-import { BankRobberyScreen } from './BankRobberyScreen';
 
 interface BankScreenProps {
   gameState: UserGameState;
@@ -37,7 +35,7 @@ interface BankScreenProps {
   onBack?: () => void;
 }
 
-type BankSubTab = 'balance' | 'converter' | 'withdraw' | 'history' | 'heist';
+type BankSubTab = 'balance' | 'converter' | 'withdraw' | 'history';
 
 interface CurrencyRateInfo {
   id: CryptoCurrency;
@@ -316,7 +314,7 @@ export function BankScreen({ gameState, onToast, onBack }: BankScreenProps) {
       </div>
 
       {/* 5 SUB-NAVIGATION TABS */}
-      <div className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-[#141414] border border-white/10 shadow-inner">
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#141414] border border-white/10 shadow-inner">
         <button
           onClick={() => {
             playClickSound();
@@ -392,24 +390,6 @@ export function BankScreen({ gameState, onToast, onBack }: BankScreenProps) {
           )}
         </button>
 
-        <button
-          onClick={() => {
-            playClickSound();
-            setActiveTab('heist');
-          }}
-          type="button"
-          className={`py-2 px-1 rounded-xl font-black text-[10.5px] flex flex-col items-center justify-center gap-1 transition-all cursor-pointer relative ${
-            activeTab === 'heist'
-              ? 'bg-gradient-to-b from-red-500 to-amber-600 text-white shadow-md shadow-red-500/30 scale-[1.02]'
-              : 'text-red-400 hover:text-white hover:bg-red-500/10'
-          }`}
-        >
-          <Flame className="w-3.5 h-3.5 fill-current" />
-          <span>Heist</span>
-          <span className="absolute -top-1 -right-1 px-1 py-0.2 bg-red-600 text-white text-[8px] font-black rounded-full animate-pulse">
-            HOT
-          </span>
-        </button>
       </div>
 
       {/* ========================================================================= */}
@@ -1182,16 +1162,6 @@ export function BankScreen({ gameState, onToast, onBack }: BankScreenProps) {
           </div>
         </div>
       )}
-
-      {/* ========================================================================= */}
-      {/* 5. HEIST / ROBBERY TAB                                                     */}
-      {/* ========================================================================= */}
-      {activeTab === 'heist' && (
-        <div className="animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <BankRobberyScreen gameState={gameState} onToast={onToast} />
-        </div>
-      )}
-
 
       {/* ========================================================================= */}
       {/* SUCCESS MODAL: CONVERSION RECEIPT                                         */}
