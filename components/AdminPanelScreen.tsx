@@ -30,7 +30,8 @@ import { UserGameState, PostedSong, AdminLog } from '@/types/game';
 import {
   ADMIN_EMAIL,
   ADMIN_TELEGRAM,
-  adminAddCoins,
+  setAuthoritativeStreetCoin,
+  setAuthoritativeTransactions,
   adminExtendRent,
   adminDeleteSong,
   adminToggleBan,
@@ -168,17 +169,57 @@ export function AdminPanelScreen({ gameState, onToast, onBack }: AdminPanelScree
     setWithdrawalRequests(getWithdrawalClickRecords());
   }, [gameState.postedSongs, refreshPlayerCount]);
 
-  const handleAddCoins = (e: React.FormEvent) => {
+  const handleAddCoins = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!coinsAmount || coinsAmount <= 0) {
+    if (!Number.isSafeInteger(coinsAmount) || coinsAmount <= 0) {
       onToast('Enter a valid coin amount');
       return;
     }
-    playCoinSound();
-    adminAddCoins(coinsAmount, targetUserId || 'Current User');
-    setLogs(getAdminLogs());
-    onToast(`Added +${coinsAmount.toLocaleString()} Coins successfully!`);
-    setCoinsAmount(1000);
+    const currentTelegramId = String((gameState.telegramUser as any)?.id || '');
+    const targetTelegramId = (targetUserId.trim() || currentTelegramId).trim();
+    if (!/^\\d+$/.test(targetTelegramId) || Number(targetTelegramId) <= 0) {
+      onToast('Enter the player’s numeric Telegram ID, or leave it blank to credit your own account.');
+      return;
+    }
+
+    const initData = (window as any).Telegram?.WebApp?.initData || '';
+    if (!initData) {
+      onToast('Open Street Life through Telegram before adding coins.');
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/admin/coins', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-telegram-init-data': initData,
+        },
+        body: JSON.stringify({ targetTelegramId, amount: coinsAmount }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.ok !== true) {
+        throw new Error(result.error || 'The server could not save this coin credit.');
+      }
+
+      playCoinSound();
+      if (targetTelegramId === currentTelegramId) {
+        setAuthoritativeStreetCoin(result.balance);
+        const historyResponse = await fetch('/api/player/transactions', {
+          headers: { 'x-telegram-init-data': initData },
+          cache: 'no-store',
+        });
+        const history = await historyResponse.json().catch(() => ({}));
+        if (historyResponse.ok && history.ok && Array.isArray(history.transactions)) {
+          setAuthoritativeTransactions(history.transactions);
+        }
+      }
+      setLogs(getAdminLogs());
+      onToast(`Added +${coinsAmount.toLocaleString()} SC to Telegram account ${targetTelegramId}. Saved balance: ${Number(result.balance).toLocaleString()} SC.`);
+      setCoinsAmount(1000);
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : 'Could not save the admin coin credit.');
+    }
   };
 
   const handleExtendRent = () => {
@@ -466,12 +507,12 @@ export function AdminPanelScreen({ gameState, onToast, onBack }: AdminPanelScree
         {/* 1. Add Coins Form */}
         <form onSubmit={handleAddCoins} className="space-y-2">
           <label className="text-[11px] font-bold text-gray-300 block">
-            Add Coins to User (Input User ID & Amount)
+            Add Coins to User (Telegram ID & Amount)
           </label>
           <div className="grid grid-cols-2 gap-2">
             <input
               type="text"
-              placeholder="User ID (optional)"
+              placeholder="Telegram ID (blank = me)"
               value={targetUserId}
               onChange={(e) => setTargetUserId(e.target.value)}
               className="px-3 py-2 rounded-xl bg-black border border-white/10 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-[#FFD700]"
