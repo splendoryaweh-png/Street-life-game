@@ -60,10 +60,11 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
         hostUrlRef.current = data.url;
         if (mode === 'host' && audioRef.current) {
           const audio = audioRef.current;
-          const wasPlaying = !audio.paused;
           audio.src = data.url;
           syncAudioToHostPosition(audio, started);
-          if (wasPlaying) void audio.play().catch(() => setError('Tap Play to resume Host Music.'));
+          // A listener who already chose Host Music should follow a host track change.
+          // Browsers may still require another tap if autoplay permission was revoked.
+          void audio.play().catch(() => setError('Tap Listen to resume Host Music.'));
         }
       }
       if (!data.available) {
