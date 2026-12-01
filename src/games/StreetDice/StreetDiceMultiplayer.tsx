@@ -162,6 +162,10 @@ export function StreetDiceMultiplayer({
       const data = await requestRoom({ action: 'join', gameType: 'dice', roomCode: targetCode, playerName: myName, avatar: '🎲' });
       lastEventIdRef.current = 0;
       setRoomCode(data.roomCode); setIsHost(false); setPlayers(data.players || []);
+      if (data.status === 'playing') {
+        setPhase('playing');
+        setTokens((prev) => Object.fromEntries((data.players || []).map((player: PlayerInRoom) => [player.id, prev[player.id] || [0, 0, 0, 0]])));
+      }
       saveRejoin(data.roomCode, myId);
       onToast(`Joined room ${data.roomCode}!`);
     } catch (error) { onToast(error instanceof Error ? error.message : 'Could not join room (not found or full)!'); }
@@ -483,6 +487,13 @@ export function StreetDiceMultiplayer({
         const data = await requestRoom({ action: 'poll', roomCode, gameType: 'dice', sinceEventId: lastEventIdRef.current });
         if (!active) return;
         setPlayers(data.players || []);
+        if (data.room?.status === 'playing') {
+          setTokens((prev) => {
+            const next = { ...prev };
+            for (const player of (data.players || [])) if (!next[player.id]) next[player.id] = [0, 0, 0, 0];
+            return next;
+          });
+        }
         const events = data.events || [];
         for (const event of events) {
           lastEventIdRef.current = Math.max(lastEventIdRef.current, Number(event.id) || 0);
