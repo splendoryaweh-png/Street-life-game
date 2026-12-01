@@ -346,7 +346,24 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
           if (b.isEnemyBullet) {
             playersRef.current.forEach(pl=>{ if (pl.isAlive) { const dist = Math.hypot(b.x - pl.x, b.y - pl.y); if (dist < 20) { hit = true; if (pl.armor > 0) { pl.armor = Math.max(0, pl.armor - 25); } else { pl.hp = Math.max(0, pl.hp - 25); pl.hitCount +=1; } floatingTextsRef.current.push({ id: Math.random().toString(), text: `-25 ENEMY`, x: pl.x, y: pl.y -15, color:'#EF4444', alpha:1, vy:-1}); if (pl.isMe && pl.hp <=0) { pl.isAlive=false; handlePlayerDied(); } } } });
           } else {
-            for (let j = enemiesRef.current.length - 1; j >= 0; j--) {
+            // Human bullets are resolved on the receiving player's device. This makes
+            // damage authoritative for that player's own health instead of relying on
+            // another client mutating a remote-player copy that will be overwritten.
+            const localTarget = playersRef.current.get(myPlayerId.current);
+            if (b.playerId !== myPlayerId.current && localTarget?.isMe && localTarget.isAlive && !localTarget.inTankId) {
+              const playerDistance = Math.hypot(b.x - localTarget.x, b.y - localTarget.y);
+              if (playerDistance < 20) {
+                hit = true;
+                if (localTarget.armor > 0) localTarget.armor = Math.max(0, localTarget.armor - 25);
+                else { localTarget.hp = Math.max(0, localTarget.hp - 25); localTarget.hitCount += 1; }
+                floatingTextsRef.current.push({ id: Math.random().toString(), text: '-25 PLAYER', x: localTarget.x, y: localTarget.y - 18, color: '#EF4444', alpha: 1, vy: -1.2 });
+                if (localTarget.hp <= 0 && localTarget.isAlive) {
+                  localTarget.isAlive = false;
+                  handlePlayerDied();
+                }
+              }
+            }
+            for (let j = enemiesRef.current.length - 1; !hit && j >= 0; j--) {
               const e = enemiesRef.current[j]; if (e.inTankId) continue; const dist = Math.hypot(b.x - e.x, b.y - e.y);
               if (dist < e.radius + b.radius + 8) {
                 hit = true; e.hitCount += 1; e.hp -= b.damage;
