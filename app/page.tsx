@@ -23,6 +23,7 @@ import {
   simulateReferralInvited,
   tickGameState,
   setAuthoritativeStreetCoin,
+  setAuthoritativeTransactions,
 } from '@/lib/storage';
 import { initTelegramWebApp, getTelegramInitData, BotNotification } from '@/lib/telegram';
 import { playCoinSound, playClickSound, playSuccessSound } from '@/lib/sound';
@@ -228,6 +229,19 @@ export default function StreetLifeApp() {
           throw new Error(balanceResult.error || 'Could not load your saved Street Coin balance.');
         }
         if (active) setAuthoritativeStreetCoin(balanceResult.coins);
+        // Load only ledger-backed transactions for this signed Telegram account.
+        const transactionsResponse = await fetch('/api/player/transactions', {
+          method: 'GET',
+          headers: { 'x-telegram-init-data': initData },
+          cache: 'no-store',
+        });
+        const transactionsResult = await transactionsResponse.json().catch(() => ({}));
+        if (active && transactionsResponse.ok && transactionsResult.ok && Array.isArray(transactionsResult.transactions)) {
+          setAuthoritativeTransactions(transactionsResult.transactions);
+        } else if (active) {
+          setAuthoritativeTransactions([]);
+          console.error('Could not load server transaction history:', transactionsResult.error || 'Invalid transaction response.');
+        }
       })
       .catch((error) => {
         if (active) console.error('Telegram player registration failed:', error);
