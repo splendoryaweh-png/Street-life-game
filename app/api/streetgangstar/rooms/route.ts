@@ -222,7 +222,7 @@ export async function POST(request: Request) {
       if (!membership) return NextResponse.json({ error: 'You are not a member of this room.' }, { status: 403 });
       const { data: players, error: playersError } = await db.from('streetgangstar_room_players')
         .select('telegram_id, player_name, team, player_state, is_host, last_seen_at')
-        .eq('room_id', room.id).gte('last_seen_at', new Date(Date.now() - 60000).toISOString());
+        .eq('room_id', room.id).gte('last_seen_at', new Date(Date.now() - 12000).toISOString());
       if (playersError) throw playersError;
       const { data: missileTanks, error: tanksError } = await db.from('streetgangstar_missile_tanks')
         .select('tank_key, owner_telegram_id, driver_telegram_id, source, pos_x, pos_y, health, facing_angle')
