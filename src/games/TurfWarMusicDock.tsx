@@ -70,10 +70,12 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
       if (!data.available) {
         setHostStartedAt('');
         hostUrlRef.current = null;
+        // Keep Host Music selected while the room is quiet, so playback starts
+        // automatically when the host shares the next track.
         if (mode === 'host') {
           audioRef.current?.pause();
           if (audioRef.current) audioRef.current.removeAttribute('src');
-          setMode('off');
+          setTitle('Waiting for Host Music');
         }
       }
     } catch { /* Keep the game running if the music status check briefly fails. */ }
@@ -153,7 +155,17 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
     setBusy(true); setError('');
     try {
       const data = await api('state');
-      if (!data.available || !data.url) throw new Error('The host is not sharing music right now.');
+      // Allow players to choose Host Music before the host starts a track.
+      // They will remain silent and automatically join when a track becomes available.
+      if (!data.available || !data.url) {
+        audioRef.current?.pause();
+        if (audioRef.current) audioRef.current.removeAttribute('src');
+        setHostStartedAt('');
+        hostUrlRef.current = null;
+        setMode('host');
+        setTitle('Waiting for Host Music');
+        return;
+      }
       // Preserve the selected local track so players can switch back without re-uploading.
       audioRef.current?.pause();
       hostUrlRef.current = data.url;
@@ -239,7 +251,7 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
             <div className="flex items-center gap-2 font-black text-sm"><Music2 className="h-4 w-4 text-fuchsia-300" /> STREET LIFE MUSIC</div>
             <div className="mt-2 inline-flex rounded-full border border-white/10 bg-black/40 p-1">
               <button type="button" disabled={!objectUrlRef.current || busy} onClick={() => void listenToMine()} aria-pressed={mode === 'mine'} className={`rounded-full px-3 py-1.5 text-[10px] font-black disabled:opacity-40 ${mode === 'mine' ? 'bg-fuchsia-500 text-white' : 'text-slate-300'}`}>MY MUSIC</button>
-              <button type="button" disabled={!hostAvailable || busy} onClick={() => void listenToHost()} aria-pressed={mode === 'host'} className={`rounded-full px-3 py-1.5 text-[10px] font-black disabled:opacity-40 ${mode === 'host' ? 'bg-emerald-400 text-black' : 'text-slate-300'}`}>HOST MUSIC</button>
+              <button type="button" disabled={busy} onClick={() => void listenToHost()} aria-pressed={mode === 'host'} className={`rounded-full px-3 py-1.5 text-[10px] font-black disabled:opacity-40 ${mode === 'host' ? 'bg-emerald-400 text-black' : 'text-slate-300'}`}>HOST MUSIC</button>
             </div>
           </div>
           <button type="button" onClick={() => setOpen(false)} aria-label="Close music panel" className="shrink-0 rounded-lg p-1 text-slate-300"><X className="h-4 w-4" /></button>
