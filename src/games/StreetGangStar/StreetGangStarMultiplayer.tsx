@@ -67,7 +67,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
 
   const gameStateRef = useRef({
     player: { id: myPlayerId, name: myPlayerName, team: 'blue' as 'blue' | 'red', x: cityData.spawnPoints[0].x, y: cityData.spawnPoints[0].y, vx: 0, vy: 0, speed: 4.5, health: 100, maxHealth: 100, hitCount: 0, recentShots: [] as { id: number; beams: { x1: number; y1: number; x2: number; y2: number; color: string; damage: number }[] }[], ammo: 30, maxAmmo: 30, gun: 'pistol' as WeaponType, coins: 0, facingAngle: 0, isCover: false, inCarId: null as string | null, lastShootTime: 0, isReloading: false, kills: 0, civiliansSaved: 0, jumpOffset: 0, jumpVy: 0, isJumping: false },
-    remotePlayers: new Map<string, RemotePlayer>(), ejectedDrivers: [] as { id: string; x: number; y: number; facingAngle: number; state: 'falling' | 'standing'; stateAt: number; lastShootTime?: number; hitCount?: number; hasFired?: boolean; escapeAngle?: number }[],
+    remotePlayers: new Map<string, RemotePlayer>(), ejectedDrivers: [] as { id: string; x: number; y: number; facingAngle: number; state: 'falling' | 'standing'; stateAt: number; lastShootTime?: number; hitCount?: number; hasFired?: boolean; escapeAngle?: number; targetId?: string }[],
     unlockedGuns: { pistol: true, shotgun_laser: false, ak_laser: false, sniper_laser: false } as Record<WeaponType, boolean>,
     cars: [] as (CityCar & { health: number; maxHealth: number })[], civilians: [] as Civilian[], gangsters: [] as (Gangster & { isPlayerOwned?: boolean; driverId?: string | null; })[], lasers: [] as LaserBeam[], missiles: [] as { id: string; x: number; y: number; targetId: string | null; ownerId: string; life: number; damage: number }[], sparks: [] as SparkParticle[],
     keys: { w: false, a: false, s: false, d: false, shift: false, mouseLeft: false },
@@ -273,7 +273,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
     }
     if (nearestTank && !nearestTank.driverId) { nearestTank.isPlayerOwned = true; nearestTank.ownerId = nearestTank.ownerId || myPlayerId; nearestTank.driverId = myPlayerId; p.inCarId = nearestTank.id; p.x = nearestTank.x; p.y = nearestTank.y; setHudInCar(true); playSfx('siren'); onToast('TANK ENTERED. You are now the driver.'); return; }
     let nearestCar: any = null; let minDist = 70; for (const c of s.cars) { const dist = Math.hypot(c.x - p.x, c.y - p.y); if (dist < minDist) { minDist = dist; nearestCar = c; } }
-    if (nearestCar) { if (nearestCar.hasDriver && nearestCar.driverType === 'civilian') { const ejected = { id: `ejected_${nearestCar.id}_${Date.now()}_${myPlayerId}`, x: nearestCar.x - 24, y: nearestCar.y + 18, facingAngle: Math.atan2(p.y - nearestCar.y, p.x - nearestCar.x), state: 'falling' as const, stateAt: Date.now(), lastShootTime: 0, hitCount: 0, hasFired: false, escapeAngle: Math.atan2(nearestCar.y - p.y, nearestCar.x - p.x) }; s.ejectedDrivers.push(ejected); void channelRef.current?.send({ type: 'broadcast', event: 'game', payload: { type: 'driver_eject', senderId: myPlayerId, payload: ejected } }); nearestCar.hasDriver = false; nearestCar.driverType = 'player'; nearestCar.isOccupied = true; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('siren'); onToast(t('car_hijacked')); } else if (!nearestCar.isOccupied) { nearestCar.isOccupied = true; nearestCar.hasDriver = true; nearestCar.driverType = 'player'; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('click'); onToast(t('car_enter')); } }
+    if (nearestCar) { if (nearestCar.hasDriver && nearestCar.driverType === 'civilian') { const ejected = { id: `ejected_${nearestCar.id}_${Date.now()}_${myPlayerId}`, x: nearestCar.x - 24, y: nearestCar.y + 18, facingAngle: Math.atan2(p.y - nearestCar.y, p.x - nearestCar.x), state: 'falling' as const, stateAt: Date.now(), lastShootTime: 0, hitCount: 0, hasFired: false, targetId: myPlayerId, escapeAngle: Math.atan2(nearestCar.y - p.y, nearestCar.x - p.x) }; s.ejectedDrivers.push(ejected); void channelRef.current?.send({ type: 'broadcast', event: 'game', payload: { type: 'driver_eject', senderId: myPlayerId, payload: ejected } }); nearestCar.hasDriver = false; nearestCar.driverType = 'player'; nearestCar.isOccupied = true; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('siren'); onToast(t('car_hijacked')); } else if (!nearestCar.isOccupied) { nearestCar.isOccupied = true; nearestCar.hasDriver = true; nearestCar.driverType = 'player'; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('click'); onToast(t('car_enter')); } }
   }, [cancelTankHijack, myPlayerId, onToast, playSfx, roomCode, t]);
   const handleToggleCover = useCallback(() => {
     const s = gameStateRef.current; const p = s.player; let nearObstacle = false;
@@ -622,8 +622,11 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
           if (driver.state === 'falling' && now - driver.stateAt >= 520) { driver.state = 'standing'; driver.stateAt = now; }
           if (driver.state !== 'standing') continue;
           if (!driver.hasFired) {
-            const distance = Math.hypot(p.x - driver.x, p.y - driver.y);
-            const aim = Math.atan2(p.y - driver.y, p.x - driver.x); driver.facingAngle = aim;
+            const targetPlayer = driver.targetId ? (driver.targetId === myPlayerId ? p : s.remotePlayers.get(driver.targetId)) : p;
+            if (!targetPlayer) { driver.hasFired = true; driver.escapeAngle = driver.facingAngle + Math.PI; continue; }
+            const distance = Math.hypot(targetPlayer.x - driver.x, targetPlayer.y - driver.y);
+            const aim = Math.atan2(targetPlayer.y - driver.y, targetPlayer.x - driver.x); driver.facingAngle = aim;
+            if (distance >= 520) { driver.hasFired = true; driver.escapeAngle = Math.atan2(driver.y - targetPlayer.y, driver.x - targetPlayer.x); continue; }
             if (distance < 520) {
               driver.x += Math.cos(aim) * 1.25; driver.y += Math.sin(aim) * 1.25;
               if (now - (driver.lastShootTime || 0) >= 900) {
