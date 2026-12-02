@@ -338,6 +338,7 @@ export function StreetGangStar({ onBack, onToast, language = 'en', initialCountr
         if (!driver.hasFired) {
           const distance = Math.hypot(p.x - driver.x, p.y - driver.y);
           const aim = Math.atan2(p.y - driver.y, p.x - driver.x); driver.facingAngle = aim;
+          if (distance >= 520) { driver.hasFired = true; driver.escapeAngle = Math.atan2(driver.y - p.y, driver.x - p.x); continue; }
           if (distance < 520) {
             driver.x += Math.cos(aim) * 1.25; driver.y += Math.sin(aim) * 1.25;
             if (now - driver.lastShootTime >= 900) {
