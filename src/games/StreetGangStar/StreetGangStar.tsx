@@ -19,12 +19,12 @@ export const WEAPONS: Record<WeaponType, WeaponDef> = {
   ak_laser: { id: 'ak_laser', nameKey: 'weapon_ak', damage: 35, maxAmmo: 60, fireRateMs: 120, laserColor: '#EC4899', price: 100, bulletSpeed: 20, spread: 1 },
   sniper_laser: { id: 'sniper_laser', nameKey: 'weapon_sniper', damage: 65, maxAmmo: 5, fireRateMs: 900, laserColor: '#22C55E', price: 200, bulletSpeed: 58, spread: 5 },
 };
-export interface LaserBeam { id: string; x1: number; y1: number; x2: number; y2: number; color: string; life: number; maxLife: number; isPlayer: boolean; damage: number; }
+export interface LaserBeam { id: string; x1: number; y1: number; x2: number; y2: number; color: string; life: number; maxLife: number; isPlayer: boolean; damage: number; isPlayerShot?: boolean; shooterId?: string; }
 export interface CityCar { id: string; x: number; y: number; vx: number; vy: number; speed: number; direction: 'horizontal' | 'vertical'; width: number; height: number; angle?: number; targetAngle?: number; color: string; isOccupied: boolean; hasDriver: boolean; driverType: 'civilian' | 'player' | 'gangster' | null; health: number; maxHealth: number; lastTurnAt?: number; }
-export interface Civilian { id: string; x: number; y: number; vx: number; vy: number; speed: number; facingAngle: number; state: 'walking' | 'scared' | 'saved'; color: string; hitCount?: number; }
+export interface Civilian { id: string; x: number; y: number; vx: number; vy: number; speed: number; facingAngle: number; state: 'walking' | 'scared' | 'saved'; color: string; hitCount?: number; fleeAngle?: number; }
 export interface Gangster { id: string; type: 'fighter_motor' | 'fighter_bus'; x: number; y: number; vx: number; vy: number; health: number; maxHealth: number; speed: number; facingAngle: number; gun: WeaponType; lastShootTime: number; vehicleType: 'motorcycle' | 'bus' | 'tank'; isPlayerOwned?: boolean; driverId?: string | null; ownerId?: string; isMissileTank?: boolean; }
 export interface SparkParticle { x: number; y: number; vx: number; vy: number; color: string; life: number; }
-export interface EjectedDriver { id: string; x: number; y: number; facingAngle: number; state: 'falling' | 'standing'; stateAt: number; lastShootTime: number; }
+export interface EjectedDriver { id: string; x: number; y: number; facingAngle: number; state: 'falling' | 'standing'; stateAt: number; lastShootTime: number; hitCount?: number; hasFired?: boolean; escapeAngle?: number; }
 interface StreetGangStarProps { onBack: () => void; onToast: (msg: string) => void; language?: string; initialCountry?: string; }
 export function StreetGangStar({ onBack, onToast, language = 'en', initialCountry = 'NG' }: StreetGangStarProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -108,7 +108,7 @@ export function StreetGangStar({ onBack, onToast, language = 'en', initialCountr
     const s = gameStateRef.current; const p = s.player; if (p.inCarId) { const tank = s.gangsters.find((g) => g.id === p.inCarId && g.vehicleType === 'tank'); if (tank) { tank.driverId = null; tank.isPlayerOwned = true; p.x = tank.x + 54; p.y = tank.y + 18; } else { const car = s.cars.find((c) => c.id === p.inCarId); if (car) { car.isOccupied = false; car.hasDriver = false; car.driverType = null; p.x = car.x + 30; p.y = car.y + 30; } } p.inCarId = null; setHudInCar(false); playSfx('click'); onToast(t('car_exit')); return; }
     let nearestTank: Gangster | undefined; let tankDistance = 92; for (const g of s.gangsters) { if (g.vehicleType !== 'tank') continue; const dist = Math.hypot(g.x - p.x, g.y - p.y); if (dist < tankDistance && !g.driverId) { tankDistance = dist; nearestTank = g; } } if (nearestTank) { nearestTank.isPlayerOwned = true; nearestTank.driverId = 'single_player'; p.inCarId = nearestTank.id; p.x = nearestTank.x; p.y = nearestTank.y; setHudInCar(true); playSfx('siren'); onToast('ARMOURED TANK HIJACKED! You are protected while inside.'); return; }
     let nearestCar: CityCar | null = null; let minDist = 70; for (const c of s.cars) { const dist = Math.hypot(c.x - p.x, c.y - p.y); if (dist < minDist) { minDist = dist; nearestCar = c; } }
-    if (nearestCar) { if (nearestCar.hasDriver && nearestCar.driverType === 'civilian') { s.ejectedDrivers.push({ id: `ejected_${nearestCar.id}_${Date.now()}`, x: nearestCar.x - 24, y: nearestCar.y + 18, facingAngle: Math.atan2(p.y - nearestCar.y, p.x - nearestCar.x), state: 'falling', stateAt: Date.now(), lastShootTime: 0 }); nearestCar.hasDriver = false; nearestCar.driverType = 'player'; nearestCar.isOccupied = true; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('siren'); onToast(t('car_hijacked')); } else if (!nearestCar.isOccupied) { nearestCar.isOccupied = true; nearestCar.hasDriver = true; nearestCar.driverType = 'player'; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('click'); onToast(t('car_enter')); } }
+    if (nearestCar) { if (nearestCar.hasDriver && nearestCar.driverType === 'civilian') { s.ejectedDrivers.push({ id: `ejected_${nearestCar.id}_${Date.now()}`, x: nearestCar.x - 24, y: nearestCar.y + 18, facingAngle: Math.atan2(p.y - nearestCar.y, p.x - nearestCar.x), state: 'falling', stateAt: Date.now(), lastShootTime: 0, hitCount: 0, hasFired: false, escapeAngle: Math.atan2(nearestCar.y - p.y, nearestCar.x - p.x) }); nearestCar.hasDriver = false; nearestCar.driverType = 'player'; nearestCar.isOccupied = true; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('siren'); onToast(t('car_hijacked')); } else if (!nearestCar.isOccupied) { nearestCar.isOccupied = true; nearestCar.hasDriver = true; nearestCar.driverType = 'player'; p.inCarId = nearestCar.id; setHudInCar(true); playSfx('click'); onToast(t('car_enter')); } }
   }, [onToast, playSfx, t]);
   const handleToggleCover = useCallback(() => {
     const s = gameStateRef.current; const p = s.player; p.isCover = !p.isCover; setHudInCover(p.isCover); playSfx('click'); onToast(p.isCover ? 'SHIELD ON 🛡️ - Bullet Protection!' : 'Shield OFF');
@@ -308,8 +308,15 @@ export function StreetGangStar({ onBack, onToast, language = 'en', initialCountr
         }
       });
       s.civilians.forEach((civ) => {
-        let threatNear = false; let threatX = 0; let threatY = 0; for (const g of s.gangsters) { const d = Math.hypot(g.x - civ.x, g.y - civ.y); if (d < 110) { threatNear = true; threatX = g.x; threatY = g.y; break; } }
-        if (threatNear) { civ.state = 'scared'; const awayAngle = Math.atan2(civ.y - threatY, civ.x - threatX); civ.x += Math.cos(awayAngle) * 2.8; civ.y += Math.sin(awayAngle) * 2.8; civ.facingAngle = awayAngle; } else { if (civ.state === 'scared') { civ.state = 'saved'; setCiviliansSavedCount((c) => c + 1); p.coins += 2; setHudCoins(p.coins); } civ.x += Math.cos(civ.facingAngle) * civ.speed; civ.y += Math.sin(civ.facingAngle) * civ.speed; if (Math.random() < 0.02) { civ.facingAngle += (Math.random() - 0.5) * 1.5; } } civ.x = Math.max(80, Math.min(cityData.mapWidth - 80, civ.x)); civ.y = Math.max(80, Math.min(cityData.mapHeight - 80, civ.y));
+        if ((civ.hitCount || 0) > 0) {
+          const fleeAngle = civ.fleeAngle ?? civ.facingAngle;
+          const fleeSpeed = (civ.hitCount || 0) >= 2 ? 5.8 : 3.4;
+          civ.x += Math.cos(fleeAngle) * fleeSpeed; civ.y += Math.sin(fleeAngle) * fleeSpeed; civ.facingAngle = fleeAngle;
+        } else {
+          let threatNear = false; let threatX = 0; let threatY = 0; for (const g of s.gangsters) { const d = Math.hypot(g.x - civ.x, g.y - civ.y); if (d < 110) { threatNear = true; threatX = g.x; threatY = g.y; break; } }
+          if (threatNear) { civ.state = 'scared'; const awayAngle = Math.atan2(civ.y - threatY, civ.x - threatX); civ.x += Math.cos(awayAngle) * 2.8; civ.y += Math.sin(awayAngle) * 2.8; civ.facingAngle = awayAngle; } else { if (civ.state === 'scared') { civ.state = 'saved'; setCiviliansSavedCount((c) => c + 1); p.coins += 2; setHudCoins(p.coins); } civ.x += Math.cos(civ.facingAngle) * civ.speed; civ.y += Math.sin(civ.facingAngle) * civ.speed; if (Math.random() < 0.02) { civ.facingAngle += (Math.random() - 0.5) * 1.5; } }
+        }
+        civ.x = Math.max(80, Math.min(cityData.mapWidth - 80, civ.x)); civ.y = Math.max(80, Math.min(cityData.mapHeight - 80, civ.y));
       });
       for (let gIdx = s.gangsters.length - 1; gIdx >= 0; gIdx--) {
         const g = s.gangsters[gIdx]; if (g.isPlayerOwned || g.driverId) continue; let targetX = p.x; let targetY = p.y; let targetDist = Math.hypot(p.x - g.x, p.y - g.y); for (const c of s.civilians) { const cDist = Math.hypot(c.x - g.x, c.y - g.y); if (cDist < targetDist) { targetDist = cDist; targetX = c.x; targetY = c.y; } }
@@ -317,6 +324,34 @@ export function StreetGangStar({ onBack, onToast, language = 'en', initialCountr
         if (targetDist < 260 && now - g.lastShootTime >= 650) { g.lastShootTime = now; const beamLen = 320; const laserEndX = g.x + Math.cos(aimAngle) * beamLen; const laserEndY = g.y + Math.sin(aimAngle) * beamLen; s.lasers.push({ id: `laser_g_${now}_${Math.random()}`, x1: g.x + Math.cos(aimAngle) * 16, y1: g.y + Math.sin(aimAngle) * 16, x2: laserEndX, y2: laserEndY, color: '#EF4444', life: 6, maxLife: 6, isPlayer: false, damage: 100 / 15 }); if (targetDist < 350) { playSfx('shoot'); } }
       }
 
+      // Hijacked-car drivers fire once, then retreat; they can still be killed with three shots.
+      function driverShotDistance(px: number, py: number, x1: number, y1: number, x2: number, y2: number) {
+        const dx = x2 - x1, dy = y2 - y1, lengthSq = dx * dx + dy * dy;
+        if (!lengthSq) return Math.hypot(px - x1, py - y1);
+        const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lengthSq));
+        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+      }
+      for (let driverIdx = s.ejectedDrivers.length - 1; driverIdx >= 0; driverIdx--) {
+        const driver = s.ejectedDrivers[driverIdx];
+        if (driver.state === 'falling' && now - driver.stateAt >= 520) { driver.state = 'standing'; driver.stateAt = now; }
+        if (driver.state !== 'standing') continue;
+        if (!driver.hasFired) {
+          const distance = Math.hypot(p.x - driver.x, p.y - driver.y);
+          const aim = Math.atan2(p.y - driver.y, p.x - driver.x); driver.facingAngle = aim;
+          if (distance < 520) {
+            driver.x += Math.cos(aim) * 1.25; driver.y += Math.sin(aim) * 1.25;
+            if (now - driver.lastShootTime >= 900) {
+              driver.lastShootTime = now; driver.hasFired = true; driver.escapeAngle = aim + Math.PI;
+              const sx = driver.x + Math.cos(aim) * 18, sy = driver.y + Math.sin(aim) * 18;
+              s.lasers.push({ id: `driver_laser_${driver.id}_${now}`, x1: sx, y1: sy, x2: sx + Math.cos(aim) * 330, y2: sy + Math.sin(aim) * 330, color: '#FB923C', life: 6, maxLife: 6, isPlayer: false, damage: 100 / 15 });
+            }
+          }
+        } else {
+          const escape = driver.escapeAngle ?? (driver.facingAngle + Math.PI);
+          driver.facingAngle = escape; driver.x += Math.cos(escape) * 3.6; driver.y += Math.sin(escape) * 3.6;
+          if (driver.x < -40 || driver.y < -40 || driver.x > cityData.mapWidth + 40 || driver.y > cityData.mapHeight + 40) s.ejectedDrivers.splice(driverIdx, 1);
+        }
+      }
       // ===== FIXED HIT LOGIC START =====
       function distToSegment(px: number, py: number, x1: number, y1: number, x2: number, y2: number) {
         const l2 = (x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1);
@@ -345,10 +380,23 @@ export function StreetGangStar({ onBack, onToast, language = 'en', initialCountr
             }
           }
           if (hit) continue;
+          for (let driverIdx = s.ejectedDrivers.length - 1; driverIdx >= 0; driverIdx--) {
+            const driver = s.ejectedDrivers[driverIdx];
+            if (driverShotDistance(driver.x, driver.y, l.x1, l.y1, l.x2, l.y2) < 27) {
+              driver.hitCount = (driver.hitCount || 0) + 1; s.lasers.splice(lIdx, 1); hit = true;
+              for (let sp = 0; sp < 7; sp++) s.sparks.push({ x: driver.x, y: driver.y, vx: (Math.random() - 0.5) * 7, vy: (Math.random() - 0.5) * 7, color: l.color, life: 18 });
+              if (driver.hitCount >= 3) {
+                for (let sp = 0; sp < 16; sp++) s.sparks.push({ x: driver.x, y: driver.y, vx: (Math.random() - 0.5) * 9, vy: (Math.random() - 0.5) * 9, color: sp % 2 ? '#991B1B' : '#DC2626', life: 24 });
+                s.ejectedDrivers.splice(driverIdx, 1);
+              }
+              break;
+            }
+          }
+          if (hit) continue;
           for (let civIdx = s.civilians.length - 1; civIdx >= 0; civIdx--) {
             const civ = s.civilians[civIdx];
             if (distToSegment(civ.x, civ.y, l.x1, l.y1, l.x2, l.y2) < 30) {
-              civ.hitCount = (civ.hitCount || 0) + 1; s.lasers.splice(lIdx, 1); hit = true;
+              civ.hitCount = (civ.hitCount || 0) + 1; civ.state = 'scared'; civ.fleeAngle = Math.atan2(civ.y - p.y, civ.x - p.x); s.lasers.splice(lIdx, 1); hit = true;
               for (let sp = 0; sp < 7; sp++) s.sparks.push({ x: civ.x, y: civ.y, vx: (Math.random() - 0.5) * 7, vy: (Math.random() - 0.5) * 7, color: l.color, life: 18 });
               if (civ.hitCount >= 3) { for (let sp = 0; sp < 14; sp++) s.sparks.push({ x: civ.x, y: civ.y, vx: (Math.random() - 0.5) * 9, vy: (Math.random() - 0.5) * 9, color: sp % 2 ? '#991B1B' : '#DC2626', life: 24 }); s.civilians.splice(civIdx, 1); }
               break;
@@ -438,7 +486,7 @@ export function StreetGangStar({ onBack, onToast, language = 'en', initialCountr
         }
         ctx.fillStyle = '#000'; ctx.fillRect(g.x - 16, g.y - 34, 32, 5); ctx.fillStyle = g.vehicleType === 'bus' ? '#FACC15' : '#EF4444'; ctx.fillRect(g.x - 16, g.y - 34, 32 * (g.health / g.maxHealth), 5);
       });
-      for (const driver of s.ejectedDrivers) { if (driver.state === 'falling' && now - driver.stateAt >= 520) { driver.state = 'standing'; driver.stateAt = now; } if (driver.state === 'standing') { const aim = Math.atan2(p.y - driver.y, p.x - driver.x); driver.facingAngle = aim; if (Math.hypot(p.x - driver.x, p.y - driver.y) < 520 && now - driver.lastShootTime >= 900) { driver.lastShootTime = now; const sx = driver.x + Math.cos(aim) * 18; const sy = driver.y + Math.sin(aim) * 18; s.lasers.push({ id: `driver_laser_${driver.id}_${now}`, x1: sx, y1: sy, x2: sx + Math.cos(aim) * 330, y2: sy + Math.sin(aim) * 330, color: '#FB923C', life: 6, maxLife: 6, isPlayer: false, damage: 100 / 15 }); } } }
+
       s.ejectedDrivers.forEach((driver) => { const fallProgress = driver.state === 'falling' ? Math.min(1, (now - driver.stateAt) / 520) : 1; ctx.save(); ctx.globalAlpha = driver.state === 'falling' ? 1 - fallProgress * 0.15 : 1; drawHuman(ctx, driver.x, driver.y + (driver.state === 'falling' ? 10 * (1 - fallProgress) : 0), driver.facingAngle + (driver.state === 'falling' ? (1 - fallProgress) * Math.PI / 2 : 0), '#A3A3A3', 'gangster', true, false); ctx.restore(); });
       s.sparks.forEach((sp) => { ctx.fillStyle = sp.color; ctx.beginPath(); ctx.arc(sp.x, sp.y, 2.8, 0, Math.PI * 2); ctx.fill(); });
       s.lasers.forEach((l) => { ctx.save(); ctx.strokeStyle = l.color; ctx.shadowColor = l.color; ctx.shadowBlur = 14; ctx.lineWidth = l.isPlayer ? 3.8 : 2.8; ctx.beginPath(); ctx.moveTo(l.x1, l.y1); ctx.lineTo(l.x2, l.y2); ctx.stroke(); ctx.restore(); });
