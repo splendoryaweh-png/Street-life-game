@@ -131,7 +131,8 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
   }, []);
 
   const handleStartMatch = (code: string, host: boolean, role: TurfRole, players: TurfLobbyPlayer[]) => {
-    if (!supabase) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
+    const realtimeClient = supabase;
+    if (!realtimeClient) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
     if (broadcastChannelRef.current) { broadcastChannelRef.current.close(); broadcastChannelRef.current = null; }
     setRoomCode(code); setIsHost(host); setMyRole(role); setLobbyPlayers(players); setInGame(false);
     initMyPlayer(role); initTanks();
@@ -159,7 +160,7 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
       else if (data.type === 'MATCH_TICK' && !host) { setMatchTimeRemaining(data.remaining); }
     };
     const attachRealtimeChannel = () => {
-      const channel = supabase.channel(channelName, { config: { broadcast: { self: false } } });
+      const channel = realtimeClient.channel(channelName, { config: { broadcast: { self: false } } });
       realtimeChannelRef.current = channel;
       channel.on('broadcast', { event: 'game' }, handleGameBroadcast).subscribe((status) => {
         if (status === 'SUBSCRIBED') {
@@ -171,7 +172,7 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
             reconnectTimer = window.setTimeout(() => {
               reconnectTimer = null;
               if (realtimeChannelRef.current !== channel) return;
-              void supabase.removeChannel(channel).finally(() => {
+              void realtimeClient.removeChannel(channel).finally(() => {
                 if (realtimeChannelRef.current === channel) {
                   realtimeChannelRef.current = null;
                   attachRealtimeChannel();
@@ -192,7 +193,7 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
         if (reconnectTimer !== null) { window.clearTimeout(reconnectTimer); reconnectTimer = null; }
         const activeChannel = realtimeChannelRef.current;
         realtimeChannelRef.current = null;
-        if (activeChannel) void supabase.removeChannel(activeChannel);
+        if (activeChannel) void realtimeClient.removeChannel(activeChannel);
       },
     };
     onToast(`Joined Barracks: ${code}! 15 tanks, enemy 110px shoot`);
