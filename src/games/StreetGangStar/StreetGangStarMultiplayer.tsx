@@ -383,6 +383,30 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
     return () => { cancelled = true; };
   }, []);
 
+  const destroyOwnedMissileTank = useCallback(async () => {
+    const s = gameStateRef.current;
+    const tank = s.gangsters.find((g) => g.isMissileTank && g.ownerId === myPlayerId);
+    if (!tank || missileBusy) return;
+    setMissileBusy(true);
+    try {
+      const response = await fetch('/api/streetgangstar/rooms', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'destroy_missile_tank', initData: getTelegramInitData(), roomCode, tankKey: tank.id })
+      });
+      const result = await response.json();
+      if (!response.ok || !result?.ok) throw new Error(result?.error || 'Could not destroy your tank.');
+      s.gangsters = s.gangsters.filter((g) => g.id !== tank.id);
+      if (s.player.inCarId === tank.id) {
+        s.player.inCarId = null; s.player.x = tank.x + 58; s.player.y = tank.y + 20;
+        setHudInCar(false);
+      }
+      if (typeof result.room_tank_count === 'number') setMissileTankCount(result.room_tank_count);
+      onToast('YOUR TANK HAS BEEN DESTROYED.');
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : 'Could not destroy your tank.');
+    } finally { setMissileBusy(false); }
+  }, [missileBusy, myPlayerId, onToast, roomCode]);
+
   const fireGuidedMissile = useCallback(() => {
     const s = gameStateRef.current; const p = s.player;
     const tank = s.gangsters.find((g) => g.id === p.inCarId && g.vehicleType === 'tank' && g.isMissileTank);
@@ -464,10 +488,21 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
             tank = { id: key, type: 'fighter_motor', x: Number(row.pos_x) || 1200, y: Number(row.pos_y) || 1200, vx: 0, vy: 0, health: Number(row.health) || 20, maxHealth: 20, speed: 1.5, facingAngle: Number(row.facing_angle) || 0, gun: 'ak_laser', lastShootTime: 0, vehicleType: 'tank', isPlayerOwned: true, ownerId, driverId, isMissileTank: true };
             s.gangsters.push(tank);
           } else {
-            tank.x = Number(row.pos_x) || tank.x; tank.y = Number(row.pos_y) || tank.y; tank.health = Number(row.health) || tank.health;
-            tank.facingAngle = Number(row.facing_angle) || tank.facingAngle; tank.ownerId = ownerId; tank.driverId = driverId; tank.isPlayerOwned = true; tank.isMissileTank = true;
+            // Keep the active driver's locally predicted tank position; polling the same
+            // position from the server every 900ms caused visible snapping/shaking.
+            const locallyDriven = driverTelegramId === String(snapshot.playerId);
+            if (!locallyDriven) {
+              const serverX = Number(row.pos_x); const serverY = Number(row.pos_y);
+              if (Number.isFinite(serverX)) tank.x = serverX;
+              if (Number.isFinite(serverY)) tank.y = serverY;
+            }
+            const serverHealth = Number(row.health);
+            const serverFacing = Number(row.facing_angle);
+            if (Number.isFinite(serverHealth)) tank.health = serverHealth;
+            if (Number.isFinite(serverFacing)) tank.facingAngle = serverFacing;
+            tank.ownerId = ownerId; tank.driverId = driverId; tank.isPlayerOwned = true; tank.isMissileTank = true;
           }
-          if (p.inCarId === key) { p.x = tank.x; p.y = tank.y; }
+          if (p.inCarId === key && driverTelegramId !== String(snapshot.playerId)) { p.x = tank.x; p.y = tank.y; }
         }
         s.gangsters = s.gangsters.filter((g) => !g.isMissileTank || serverTankKeys.has(g.id));
         if (p.inCarId && !serverTankKeys.has(p.inCarId) && s.gangsters.some((g) => g.id === p.inCarId && g.isMissileTank)) { p.inCarId = null; setHudInCar(false); }
@@ -851,7 +886,7 @@ export function StreetGangStarMultiplayer({ onBack, onToast, language = 'en', in
         <button onClick={() => { playSfx('click'); setShowTeamModal(true); }} type="button" className="p-2 rounded-2xl bg-black/85 border border-white/20 text-white font-black text-xs uppercase active:scale-95 cursor-pointer hover:border-[#FFD700] backdrop-blur-md"><Users className="w-4 h-4" /></button>
       </div>
 
-      <div className="absolute bottom-5 right-4 z-40 flex flex-col gap-2 pointer-events-auto"><button type="button" onClick={fireGuidedMissile} className="rounded-xl border border-red-400/70 bg-red-950/90 px-3 py-2 text-[10px] font-black uppercase text-red-200 shadow-lg">FIRE GUIDED MISSILE</button><span className="text-center text-[9px] font-bold text-white/70">{missileTankCount}/4 ROOM TANKS</span></div>
+      <div className="absolute bottom-5 right-4 z-40 flex flex-col gap-2 pointer-events-auto"><button type="button" onClick={fireGuidedMissile} className="rounded-xl border border-red-400/70 bg-red-950/90 px-3 py-2 text-[10px] font-black uppercase text-red-200 shadow-lg">FIRE GUIDED MISSILE</button>{gameStateRef.current.gangsters.some((g) => g.isMissileTank && g.ownerId === myPlayerId) && <button type="button" disabled={missileBusy} onClick={() => void destroyOwnedMissileTank()} className="rounded-xl border border-amber-300/70 bg-amber-950/90 px-3 py-2 text-[10px] font-black uppercase text-amber-100 shadow-lg disabled:opacity-50">{missileBusy ? 'PROCESSING…' : 'DESTROY MY TANK'}</button>}<span className="text-center text-[9px] font-bold text-white/70">{missileTankCount}/4 ROOM TANKS</span></div>
       {showShopModal && (<div className="absolute inset-0 z-[80] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"><div className="w-full max-w-sm rounded-3xl border-2 border-[#FFD700] bg-[#12131C] p-5 shadow-[0_0_35px_rgba(255,215,0,0.3)]"><div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3"><div className="flex items-center gap-2 text-[#FFD700]"><ShoppingBag className="h-5 w-5" /><h3 className="text-sm font-black uppercase tracking-wider">Weapon & Vehicle Shop</h3></div><button type="button" onClick={() => setShowShopModal(false)} className="rounded-xl bg-white/10 p-1.5 text-white"><X className="h-5 w-5" /></button></div><div className="mb-3 rounded-xl border border-emerald-400/30 bg-emerald-950/30 px-3 py-2 text-[11px] text-emerald-200">Street Life main balance: <b>{accountBalance === null ? (getTelegramInitData() ? 'Loading balance…' : 'Unavailable in browser preview — open in Telegram') : accountBalance.toLocaleString() + ' SC'}</b></div><div className="mb-4 space-y-2"><h4 className="text-[10px] font-black uppercase tracking-wider text-gray-300">Weapons</h4>{(Object.keys(WEAPONS) as WeaponType[]).map((weaponKey) => { const weapon = WEAPONS[weaponKey]; const owned = gameStateRef.current.unlockedGuns[weaponKey]; const equipped = hudGun === weaponKey; return (<div key={weaponKey} className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/50 p-3"><div><div className="text-xs font-black text-white">{weaponKey === 'pistol' ? 'Pistol' : weaponKey === 'shotgun_laser' ? 'Shotgun Laser' : weaponKey === 'ak_laser' ? 'AK Laser' : 'Sniper Laser'}</div><div className="text-[9px] text-gray-400">Damage {weapon.damage} · Ammo {weapon.maxAmmo}</div></div>{equipped ? <span className="text-[9px] font-black text-amber-300">EQUIPPED</span> : owned ? <button type="button" onClick={() => void purchaseWeapon(weaponKey)} className="rounded-lg bg-white/10 px-3 py-2 text-[9px] font-black text-white">EQUIP</button> : <button type="button" disabled={weaponPurchaseBusy} onClick={() => void purchaseWeapon(weaponKey)} className="rounded-lg bg-amber-400 px-3 py-2 text-[9px] font-black text-black disabled:opacity-50">{weaponPurchaseBusy ? 'PROCESSING…' : `${weapon.price} SC`}</button>}</div>); })}</div><div className="rounded-2xl border border-amber-300/40 bg-amber-950/25 p-3"><div className="flex items-center justify-between gap-3"><div><h4 className="text-xs font-black uppercase text-amber-200">Guided Missile Tank</h4><p className="mt-1 text-[10px] text-gray-300">Armoured driver seat · guided missiles · driver only · maximum 4 tanks per room</p></div><span className="text-xs font-black text-amber-300">450 SC</span></div><button type="button" disabled={missileBusy || !getTelegramInitData()} onClick={purchaseMissileTank} className="mt-3 w-full rounded-xl bg-amber-400 px-3 py-2.5 text-xs font-black uppercase text-black disabled:opacity-50">{missileBusy ? 'PURCHASING…' : !getTelegramInitData() ? 'OPEN IN TELEGRAM TO BUY' : 'BUY MISSILE TANK · 450 SC'}</button><p className="mt-2 text-[9px] text-gray-400">{getTelegramInitData() ? '450 SC will be deducted from your main Street Life balance only after server confirmation.' : 'Purchases are disabled in browser preview. Open Street Life inside Telegram to use your real SC balance.'} Room tanks: {missileTankCount}/4.</p></div></div></div>)}
       {hijackInProgress && (<div className="absolute inset-x-5 top-24 z-[85] mx-auto max-w-xs rounded-2xl border border-amber-300/70 bg-black/90 px-4 py-3 text-center text-amber-200 shadow-xl"><div className="text-xs font-black uppercase tracking-wider">Hijacking tank…</div><div className="mt-1 text-[10px] text-white">Stay close and still for 5 seconds. Moving, shooting, or taking a hit cancels the attempt.</div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/15"><div className="h-full w-full origin-left animate-[pulse_5s_ease-in-out]" style={{ background: '#FACC15' }} /></div></div>)}
       <GangChat roomCode={roomCode} playerId={myPlayerId} playerName={myPlayerName} playerTeam={myTeam} onToast={onToast} />
