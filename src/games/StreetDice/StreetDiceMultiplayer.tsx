@@ -158,6 +158,7 @@ export function StreetDiceMultiplayer({
       playClickSound();
       const data = await requestRoom({ action: 'create', gameType: 'dice', playerName: myName, avatar: '👑' });
       lastEventIdRef.current = 0;
+      hasHydratedSnapshotRef.current = false;
       setRoomCode(data.roomCode); setIsHost(true); setPlayers(data.players || []);
       saveRejoin(data.roomCode, myId);
       onToast(`Created room ${data.roomCode}! Share code with squad.`);
