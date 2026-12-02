@@ -72,8 +72,7 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
   const touchAimRef = useRef<{ x: number; y: number; active: boolean }>({ x: 0, y: 0, active: false });
   const isShootingRef = useRef<boolean>(false);
   const lastShootTimeRef = useRef<number>(0);
-  const lastWorldSyncTimeRef = useRef<number>(0);
-  const lastPlayerSyncTimeRef = useRef<number>(0);
+  const lastSyncTimeRef = useRef<number>(0);
   const waveSpawningRef = useRef<boolean>(false);
   const cameraRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
@@ -131,8 +130,7 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
   }, []);
 
   const handleStartMatch = (code: string, host: boolean, role: TurfRole, players: TurfLobbyPlayer[]) => {
-    const realtimeClient = supabase;
-    if (!realtimeClient) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
+    if (!supabase) { onToast('Multiplayer connection is unavailable. Please try again.'); return; }
     if (broadcastChannelRef.current) { broadcastChannelRef.current.close(); broadcastChannelRef.current = null; }
     setRoomCode(code); setIsHost(host); setMyRole(role); setLobbyPlayers(players); setInGame(false);
     initMyPlayer(role); initTanks();
@@ -146,9 +144,9 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
       }
     });
     if (host) { spawnUnlimitedWave(1); }
-    const channelName = `turfwar_${code}`;
-    let reconnectTimer: number | null = null;
-    const handleGameBroadcast = ({ payload }: { payload: any }) => {
+    const channel = supabase.channel(`turfwar_${code}`, { config: { broadcast: { self: false } } });
+    realtimeChannelRef.current = channel;
+    channel.on('broadcast', { event: 'game' }, ({ payload }) => {
       const data = payload; if (!data) return;
       if (data.type === 'PLAYER_SYNC') {
         const p = playersRef.current.get(data.id);
@@ -158,43 +156,13 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
       else if (data.type === 'ENEMY_SYNC' && !host) { enemiesRef.current = data.enemies; setCurrentWave(data.wave); setWaveEnemiesRemaining(data.enemies.length); }
       else if (data.type === 'WAVE_ADVANCE') { setCurrentWave(data.wave); if (host) { spawnUnlimitedWave(data.wave); } }
       else if (data.type === 'MATCH_TICK' && !host) { setMatchTimeRemaining(data.remaining); }
-    };
-    const attachRealtimeChannel = () => {
-      const channel = realtimeClient.channel(channelName, { config: { broadcast: { self: false } } });
-      realtimeChannelRef.current = channel;
-      channel.on('broadcast', { event: 'game' }, handleGameBroadcast).subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          if (reconnectTimer !== null) { window.clearTimeout(reconnectTimer); reconnectTimer = null; }
-          setInGame(true);
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          onToast('Turf War connection interrupted. Reconnecting...');
-          if (reconnectTimer === null) {
-            reconnectTimer = window.setTimeout(() => {
-              reconnectTimer = null;
-              if (realtimeChannelRef.current !== channel) return;
-              void realtimeClient.removeChannel(channel).finally(() => {
-                if (realtimeChannelRef.current === channel) {
-                  realtimeChannelRef.current = null;
-                  attachRealtimeChannel();
-                }
-              });
-            }, 1800);
-          }
-        }
-      });
-    };
-    attachRealtimeChannel();
+    }).subscribe((status) => {
+      if (status === 'SUBSCRIBED') setInGame(true);
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') onToast('Turf War connection interrupted. Reconnecting...');
+    });
     broadcastChannelRef.current = {
-      postMessage: (payload: any) => {
-        const activeChannel = realtimeChannelRef.current;
-        if (activeChannel) void activeChannel.send({ type: 'broadcast', event: 'game', payload });
-      },
-      close: () => {
-        if (reconnectTimer !== null) { window.clearTimeout(reconnectTimer); reconnectTimer = null; }
-        const activeChannel = realtimeChannelRef.current;
-        realtimeChannelRef.current = null;
-        if (activeChannel) void realtimeClient.removeChannel(activeChannel);
-      },
+      postMessage: (payload: any) => { void channel.send({ type: 'broadcast', event: 'game', payload }); },
+      close: () => { if (supabase) void supabase.removeChannel(channel); if (realtimeChannelRef.current === channel) realtimeChannelRef.current = null; },
     };
     onToast(`Joined Barracks: ${code}! 15 tanks, enemy 110px shoot`);
   };
@@ -378,24 +346,7 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
           if (b.isEnemyBullet) {
             playersRef.current.forEach(pl=>{ if (pl.isAlive) { const dist = Math.hypot(b.x - pl.x, b.y - pl.y); if (dist < 20) { hit = true; if (pl.armor > 0) { pl.armor = Math.max(0, pl.armor - 25); } else { pl.hp = Math.max(0, pl.hp - 25); pl.hitCount +=1; } floatingTextsRef.current.push({ id: Math.random().toString(), text: `-25 ENEMY`, x: pl.x, y: pl.y -15, color:'#EF4444', alpha:1, vy:-1}); if (pl.isMe && pl.hp <=0) { pl.isAlive=false; handlePlayerDied(); } } } });
           } else {
-            // Human bullets are resolved on the receiving player's device. This makes
-            // damage authoritative for that player's own health instead of relying on
-            // another client mutating a remote-player copy that will be overwritten.
-            const localTarget = playersRef.current.get(myPlayerId.current);
-            if (b.playerId !== myPlayerId.current && localTarget?.isMe && localTarget.isAlive && !localTarget.inTankId) {
-              const playerDistance = Math.hypot(b.x - localTarget.x, b.y - localTarget.y);
-              if (playerDistance < 20) {
-                hit = true;
-                if (localTarget.armor > 0) localTarget.armor = Math.max(0, localTarget.armor - 25);
-                else { localTarget.hp = Math.max(0, localTarget.hp - 25); localTarget.hitCount += 1; }
-                floatingTextsRef.current.push({ id: Math.random().toString(), text: '-25 PLAYER', x: localTarget.x, y: localTarget.y - 18, color: '#EF4444', alpha: 1, vy: -1.2 });
-                if (localTarget.hp <= 0 && localTarget.isAlive) {
-                  localTarget.isAlive = false;
-                  handlePlayerDied();
-                }
-              }
-            }
-            for (let j = enemiesRef.current.length - 1; !hit && j >= 0; j--) {
+            for (let j = enemiesRef.current.length - 1; j >= 0; j--) {
               const e = enemiesRef.current[j]; if (e.inTankId) continue; const dist = Math.hypot(b.x - e.x, b.y - e.y);
               if (dist < e.radius + b.radius + 8) {
                 hit = true; e.hitCount += 1; e.hp -= b.damage;
@@ -447,9 +398,9 @@ export const TurfWarMultiplayer: React.FC<TurfWarMultiplayerProps> = ({ onBack, 
             }
           }
         });
-        if (timestamp - lastWorldSyncTimeRef.current > 120 && broadcastChannelRef.current) { lastWorldSyncTimeRef.current = timestamp; broadcastChannelRef.current.postMessage({ type: 'ENEMY_SYNC', enemies: enemiesRef.current, wave: currentWave }); broadcastChannelRef.current.postMessage({ type: 'TANK_SYNC', tanks: tanksRef.current }); }
+        if (timestamp - lastSyncTimeRef.current > 120 && broadcastChannelRef.current) { lastSyncTimeRef.current = timestamp; broadcastChannelRef.current.postMessage({ type: 'ENEMY_SYNC', enemies: enemiesRef.current, wave: currentWave }); broadcastChannelRef.current.postMessage({ type: 'TANK_SYNC', tanks: tanksRef.current }); }
       }
-      if (me && timestamp - lastPlayerSyncTimeRef.current > 60 && broadcastChannelRef.current) { lastPlayerSyncTimeRef.current = timestamp; broadcastChannelRef.current.postMessage({ type: 'PLAYER_SYNC', id: me.id, name: me.name, role: me.role, x: me.x, y: me.y, angle: me.angle, hp: me.hp, armor: me.armor, kills: me.kills, isFiring: isShootingRef.current, isAlive: me.isAlive, inTankId: me.inTankId }); }
+      if (me && timestamp - lastSyncTimeRef.current > 60 && broadcastChannelRef.current) { broadcastChannelRef.current.postMessage({ type: 'PLAYER_SYNC', id: me.id, name: me.name, role: me.role, x: me.x, y: me.y, angle: me.angle, hp: me.hp, armor: me.armor, kills: me.kills, isFiring: isShootingRef.current, isAlive: me.isAlive, inTankId: me.inTankId }); }
 
       ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.save(); ctx.translate(-cameraRef.current.x, -cameraRef.current.y);
       ctx.fillStyle = '#0F172A'; ctx.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
