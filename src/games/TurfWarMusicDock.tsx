@@ -136,6 +136,7 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
       stopLocal();
       const localUrl = URL.createObjectURL(file);
       objectUrlRef.current = localUrl;
+      selectedFileRef.current = file;
       if (audioRef.current) {
         audioRef.current.src = localUrl;
         try { await audioRef.current.play(); } catch { /* User can press play. */ }
@@ -172,11 +173,27 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
     setBusy(true); setError('');
     try {
       await api('stop');
-      stopLocal();
-      setMode('off');
       setHostAvailable(false);
       setHostTitle('');
       setHostStartedAt('');
+      // Stopping the shared room track must not erase this player's private music.
+      if (objectUrlRef.current && audioRef.current) {
+        audioRef.current.src = objectUrlRef.current;
+        try {
+          await audioRef.current.play();
+          setMode('mine');
+          setTitle(selectedFileRef.current?.name || title || 'My Music');
+        } catch {
+          setMode('mine');
+          setTitle(selectedFileRef.current?.name || title || 'My Music');
+          setError('Host Music stopped. Tap Play to resume My Music.');
+        }
+      } else {
+        audioRef.current?.pause();
+        if (audioRef.current) audioRef.current.removeAttribute('src');
+        setMode('off');
+        setTitle('');
+      }
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not stop shared music.'); }
     finally { setBusy(false); }
   };
