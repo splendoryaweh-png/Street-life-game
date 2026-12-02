@@ -58,12 +58,13 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
       if (data.available && started && started !== hostStartedAt) {
         setHostStartedAt(started);
         hostUrlRef.current = data.url;
+        // A listener who has selected Host Music follows a newly shared host track automatically.
         if (mode === 'host' && audioRef.current) {
           const audio = audioRef.current;
-          const wasPlaying = !audio.paused;
+          audio.pause();
           audio.src = data.url;
           syncAudioToHostPosition(audio, started);
-          if (wasPlaying) void audio.play().catch(() => setError('Tap Play to resume Host Music.'));
+          void audio.play().catch(() => setError('Host Music is ready. Tap Play to resume.'));
         }
       }
       if (!data.available) {
@@ -233,9 +234,15 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
         <Music2 className="h-5 w-5" />
       </button>
       {open && <div className="absolute top-28 right-3 z-40 w-[min(19rem,calc(100vw-1.5rem))] rounded-2xl border border-fuchsia-400/30 bg-slate-950/95 p-3 text-white shadow-2xl backdrop-blur-xl">
-        <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2 font-black text-sm"><Music2 className="h-4 w-4 text-fuchsia-300" /> STREET LIFE MUSIC</div>
-          <button type="button" onClick={() => setOpen(false)} aria-label="Close music panel" className="rounded-lg p-1 text-slate-300"><X className="h-4 w-4" /></button>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 font-black text-sm"><Music2 className="h-4 w-4 text-fuchsia-300" /> STREET LIFE MUSIC</div>
+            <div className="mt-2 inline-flex rounded-full border border-white/10 bg-black/40 p-1">
+              <button type="button" disabled={!objectUrlRef.current || busy} onClick={() => void listenToMine()} aria-pressed={mode === 'mine'} className={`rounded-full px-3 py-1.5 text-[10px] font-black disabled:opacity-40 ${mode === 'mine' ? 'bg-fuchsia-500 text-white' : 'text-slate-300'}`}>MY MUSIC</button>
+              <button type="button" disabled={!hostAvailable || busy} onClick={() => void listenToHost()} aria-pressed={mode === 'host'} className={`rounded-full px-3 py-1.5 text-[10px] font-black disabled:opacity-40 ${mode === 'host' ? 'bg-emerald-400 text-black' : 'text-slate-300'}`}>HOST MUSIC</button>
+            </div>
+          </div>
+          <button type="button" onClick={() => setOpen(false)} aria-label="Close music panel" className="shrink-0 rounded-lg p-1 text-slate-300"><X className="h-4 w-4" /></button>
         </div>
         <label className="mb-2 block rounded-xl border border-white/10 bg-white/5 p-3">
           <span className="flex items-center gap-2 text-xs font-bold"><Upload className="h-4 w-4" /> My Music <span className="ml-auto text-[10px] text-slate-400">Only you hear this</span></span>
@@ -253,10 +260,6 @@ export function TurfWarMusicDock({ roomCode, isHost, apiEndpoint = '/api/turfwar
             <span className="mb-1 block text-[10px] font-bold text-amber-200">Share a song with this room (max 12 MB)</span>
             <input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.webm" disabled={busy} className="block w-full text-[10px] text-slate-300 file:mr-2 file:rounded-lg file:border-0 file:bg-amber-400 file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-black" onChange={e => { const file = e.target.files?.[0]; if (file) void shareHostTrack(file); e.currentTarget.value = ''; }} />
           </label>}
-        </div>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" disabled={!objectUrlRef.current || busy} onClick={() => void listenToMine()} className={`rounded-lg border px-3 py-2 text-[10px] font-black disabled:opacity-40 ${mode === 'mine' ? 'border-fuchsia-300 bg-fuchsia-500/20 text-fuchsia-100' : 'border-white/10 bg-white/5 text-slate-200'}`}>My Music</button>
-          <button type="button" disabled={!hostAvailable || busy} onClick={() => void listenToHost()} className={`rounded-lg border px-3 py-2 text-[10px] font-black disabled:opacity-40 ${mode === 'host' ? 'border-emerald-300 bg-emerald-500/20 text-emerald-100' : 'border-white/10 bg-white/5 text-slate-200'}`}>Host Music</button>
         </div>
         <div className="mt-2 flex items-center gap-2">
           <button type="button" onClick={() => { if (audioRef.current?.paused) void audioRef.current.play().catch(() => setError('Tap Play again to start audio.')); else audioRef.current?.pause(); }} className="rounded-lg bg-white/10 p-2"><Play className="h-4 w-4" /></button>
