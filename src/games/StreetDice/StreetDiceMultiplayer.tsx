@@ -111,6 +111,7 @@ export function StreetDiceMultiplayer({
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const botTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastEventIdRef = useRef<number>(0);
+  const hasHydratedSnapshotRef = useRef(false);
   const requestRoom = async (payload: Record<string, unknown>) => {
     const initData = window.Telegram?.WebApp?.initData || '';
     if (!initData) throw new Error('Open Street Life inside Telegram to use multiplayer.');
@@ -123,7 +124,14 @@ export function StreetDiceMultiplayer({
     return result;
   };
   const sendRoomEvent = (code: string, payload: Record<string, unknown>) => {
-    void requestRoom({ action: 'event', roomCode: code, eventType: 'game_update', payload })
+    const action = payload.action;
+    const roomSnapshot: Record<string, unknown> = {};
+    if (action === 'start_game') Object.assign(roomSnapshot, { tokens: payload.initialTokens, turnIndex: payload.turnIndex ?? 0, diceValue: 6, hasRolled: false, phase: 'playing' });
+    else if (action === 'dice_rolled') Object.assign(roomSnapshot, { diceValue: payload.diceValue, hasRolled: true, phase: 'playing' });
+    else if (action === 'token_moved') Object.assign(roomSnapshot, { tokens: payload.tokens, hasRolled: false, phase: 'playing' });
+    else if (action === 'next_turn') Object.assign(roomSnapshot, { turnIndex: payload.turnIndex, hasRolled: false, phase: 'playing' });
+    else if (action === 'declare_winner') Object.assign(roomSnapshot, { phase: 'game_over', winner: payload.winner });
+    void requestRoom({ action: 'event', roomCode: code, eventType: 'game_update', payload: { ...payload, roomSnapshot } })
       .catch((error) => console.warn('[StreetDice] event sync failed:', error));
   };
 
@@ -136,6 +144,8 @@ export function StreetDiceMultiplayer({
         if (!active) return;
         lastEventIdRef.current = 0;
         setRoomCode(data.roomCode); setIsHost(Boolean(data.isHost)); setPlayers(data.players || []);
+        setPhase(data.status === 'playing' ? 'playing' : 'lobby');
+        hasHydratedSnapshotRef.current = false;
         saveRejoin(data.roomCode, myId);
       })
       .catch((error) => { if (active) onToast(error instanceof Error ? error.message : 'Could not rejoin room.'); });
@@ -164,7 +174,7 @@ export function StreetDiceMultiplayer({
       setRoomCode(data.roomCode); setIsHost(false); setPlayers(data.players || []);
       if (data.status === 'playing') {
         setPhase('playing');
-        setTokens((prev) => Object.fromEntries((data.players || []).map((player: PlayerInRoom) => [player.id, prev[player.id] || [0, 0, 0, 0]])));
+        hasHydratedSnapshotRef.current = false;
       }
       saveRejoin(data.roomCode, myId);
       onToast(`Joined room ${data.roomCode}!`);
@@ -487,6 +497,18 @@ export function StreetDiceMultiplayer({
         const data = await requestRoom({ action: 'poll', roomCode, gameType: 'dice', sinceEventId: lastEventIdRef.current });
         if (!active) return;
         setPlayers(data.players || []);
+        const savedMatch = data.room?.room_state?._streetdice;
+        if (data.room?.status === 'playing' && savedMatch && !hasHydratedSnapshotRef.current) {
+          setTokens(savedMatch.tokens || {});
+          setTurnIndex(Number(savedMatch.turnIndex) || 0);
+          setDiceValue(Number(savedMatch.diceValue) || 6);
+          setHasRolled(Boolean(savedMatch.hasRolled));
+          if (savedMatch.winner) setWinner(savedMatch.winner);
+          setPhase(savedMatch.phase === 'game_over' ? 'game_over' : 'playing');
+          hasHydratedSnapshotRef.current = true;
+          lastEventIdRef.current = Number(data.lastEventId) || 0;
+          return;
+        }
         if (data.room?.status === 'playing') {
           setTokens((prev) => {
             const next = { ...prev };
