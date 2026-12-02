@@ -96,46 +96,68 @@ export function GangChat({
     }
   }, [isOpen, messages, scrollToBottom]);
 
-  // Supabase Realtime carries chat between different Telegram devices, not just tabs.
+  // Recreate the room channel after terminal Realtime disconnects so chat can recover.
   useEffect(() => {
-    if (!roomCode) return;
-    if (!realtimeClient) return;
+    if (!roomCode || !realtimeClient) return;
 
     let active = true;
-    const channel = realtimeClient.channel(`gangstar_chat_${roomCode}`, {
-      config: { broadcast: { self: false } },
-    });
-    channelRef.current = channel;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let currentChannel: ReturnType<typeof realtimeClient.channel> | null = null;
 
-    channel
-      .on('broadcast', { event: 'chat_message' }, ({ payload }) => {
-        if (!active || !payload || payload.senderId === playerId) return;
-        const incoming = payload as ChatMessage;
-        setMessages((prev) => prev.some((msg) => msg.id === incoming.id) ? prev : [...prev, incoming]);
-        if (!isOpenRef.current) setUnreadCount((count) => count + 1);
-        if (soundEnabledRef.current) playPickupSound();
-      })
-      .on('broadcast', { event: 'chat_reaction' }, ({ payload }) => {
-        if (!active || !payload) return;
-        const { messageId, emoji, reactorName } = payload;
-        setMessages((prev) => prev.map((msg) => {
-          if (msg.id !== messageId) return msg;
-          const reactors = msg.reactions?.[emoji] || [];
-          const updated = reactors.includes(reactorName) ? reactors.filter((name) => name !== reactorName) : [...reactors, reactorName];
-          const reactions = { ...(msg.reactions || {}) };
-          if (updated.length) reactions[emoji] = updated; else delete reactions[emoji];
-          return { ...msg, reactions };
-        }));
-      })
-      .subscribe((status) => {
-        if (!active) return;
-        setConnectionStatus(status === 'SUBSCRIBED' ? 'live' : status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED' ? 'offline' : 'connecting');
+    const connect = () => {
+      if (!active) return;
+      const channel = realtimeClient.channel(`gangstar_chat_${roomCode}`, {
+        config: { broadcast: { self: false } },
       });
+      currentChannel = channel;
+      channelRef.current = channel;
 
+      channel
+        .on('broadcast', { event: 'chat_message' }, ({ payload }) => {
+          if (!active || !payload || payload.senderId === playerId) return;
+          const incoming = payload as ChatMessage;
+          setMessages((prev) => prev.some((msg) => msg.id === incoming.id) ? prev : [...prev, incoming]);
+          if (!isOpenRef.current) setUnreadCount((count) => count + 1);
+          if (soundEnabledRef.current) playPickupSound();
+        })
+        .on('broadcast', { event: 'chat_reaction' }, ({ payload }) => {
+          if (!active || !payload) return;
+          const { messageId, emoji, reactorName } = payload;
+          setMessages((prev) => prev.map((msg) => {
+            if (msg.id !== messageId) return msg;
+            const reactors = msg.reactions?.[emoji] || [];
+            const updated = reactors.includes(reactorName) ? reactors.filter((name) => name !== reactorName) : [...reactors, reactorName];
+            const reactions = { ...(msg.reactions || {}) };
+            if (updated.length) reactions[emoji] = updated; else delete reactions[emoji];
+            return { ...msg, reactions };
+          }));
+        })
+        .subscribe((status) => {
+          if (!active) return;
+          if (status === 'SUBSCRIBED') {
+            setConnectionStatus('live');
+            return;
+          }
+          const disconnected = status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED';
+          setConnectionStatus(disconnected ? 'offline' : 'connecting');
+          if (disconnected && !reconnectTimer) {
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              if (!active) return;
+              if (channelRef.current === channel) channelRef.current = null;
+              void realtimeClient.removeChannel(channel);
+              connect();
+            }, 1800);
+          }
+        });
+    };
+
+    connect();
     return () => {
       active = false;
-      if (channelRef.current === channel) channelRef.current = null;
-      void realtimeClient.removeChannel(channel);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (channelRef.current === currentChannel) channelRef.current = null;
+      if (currentChannel) void realtimeClient.removeChannel(currentChannel);
     };
   }, [roomCode, playerId, realtimeClient]);
 
