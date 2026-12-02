@@ -277,6 +277,15 @@ export async function POST(request: Request) {
       const type = ['chat','reaction','game_update'].includes(body?.eventType) ? body.eventType : null;
       if (!type) return NextResponse.json({ error: 'Invalid room event.' }, { status: 400 });
       const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {};
+      if (type === 'game_update' && payload.roomSnapshot && typeof payload.roomSnapshot === 'object' && !Array.isArray(payload.roomSnapshot)) {
+        const currentState = room.room_state && typeof room.room_state === 'object' && !Array.isArray(room.room_state)
+          ? room.room_state as Record<string, any> : {};
+        const currentDice = currentState._streetdice && typeof currentState._streetdice === 'object'
+          ? currentState._streetdice : {};
+        const nextState = { ...currentState, _streetdice: { ...currentDice, ...payload.roomSnapshot } };
+        const { error: snapshotError } = await db.from('streetlife_game_rooms').update({ room_state: nextState, updated_at: new Date().toISOString() }).eq('room_code', roomCode);
+        if (snapshotError) throw snapshotError;
+      }
       const { error } = await db.from('streetlife_game_room_events').insert({
         room_code: roomCode, telegram_id: telegramId, event_type: type, payload,
       });
